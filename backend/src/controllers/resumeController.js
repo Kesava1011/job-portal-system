@@ -2,8 +2,11 @@ const path = require('path');
 const fs = require('fs');
 const db = require('../config/db');
 const config = require('../config/config');
-const { getValidPdfBuffer } = require('../utils/pdfGenerator');
-const { UPLOADS_DIR, resolveSafeUploadPath, generateResumeText } = require('../utils/resumeUtils');
+const {
+  resolveSafeUploadPath,
+  readUploadedFileBase64,
+  sendResumeBinaryResponse,
+} = require('../utils/resumeUtils');
 
 // Get all resumes for current job seeker
 async function getMyResumes(req, res) {
@@ -14,7 +17,8 @@ async function getMyResumes(req, res) {
     }
 
     const resumesRes = await db.query(
-      'SELECT * FROM resumes WHERE job_seeker_id = $1 ORDER BY is_default DESC, created_at DESC',
+      `SELECT id, job_seeker_id, title, file_url, resume_data, is_default, created_at, updated_at
+       FROM resumes WHERE job_seeker_id = $1 ORDER BY is_default DESC, created_at DESC`,
       [seekerId]
     );
 
@@ -51,6 +55,7 @@ async function uploadResume(req, res) {
     }
 
     const fileUrl = `/uploads/${req.file.filename}`;
+    const fileData = readUploadedFileBase64(req.file.path);
     const title = req.body.title || req.file.originalname;
 
     // Check if user has any default resume
@@ -58,10 +63,10 @@ async function uploadResume(req, res) {
     const isDefault = db.toDbBool(existing.rows.length === 0);
 
     const result = await db.query(`
-      INSERT INTO resumes (job_seeker_id, title, file_url, is_default)
-      VALUES ($1, $2, $3, $4)
+      INSERT INTO resumes (job_seeker_id, title, file_url, file_data, is_default)
+      VALUES ($1, $2, $3, $4, $5)
       RETURNING id, title, file_url, is_default, created_at
-    `, [seekerId, title, fileUrl, isDefault]);
+    `, [seekerId, title, fileUrl, fileData, isDefault]);
 
     return res.status(201).json({
       success: true,
@@ -541,10 +546,11 @@ async function getResumeById(req, res) {
       }
     }
 
+    const { file_data: _omittedFileData, ...safeResume } = resume;
     return res.json({
       success: true,
       resume: {
-        ...resume,
+        ...safeResume,
         parsed_data: parsedData,
       },
     });
@@ -666,51 +672,14 @@ async function downloadResumeFile(req, res) {
       return res.status(403).json({ success: false, message: 'Forbidden: Access denied.' });
     }
 
-    let fullPath = resolveSafeUploadPath(resume.file_url);
-
-    if (!fullPath || !fs.existsSync(fullPath)) {
-      if (resume.resume_data) {
-        if (!fs.existsSync(UPLOADS_DIR)) {
-          fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-        }
-        const generatedText = generateResumeText(resume, resume);
-        const genFileName = `resume_${resume.id}.pdf`;
-        fullPath = path.resolve(UPLOADS_DIR, genFileName);
-        fs.writeFileSync(fullPath, generatedText, 'utf8');
-      } else {
-        return res.status(404).json({
-          success: false,
-          message: 'Resume file is not available for this record.',
-        });
-      }
-    }
-
-    const baseTitle = (resume.title || `${resume.first_name || 'candidate'}_resume`).replace(/\.[^/.]+$/, '');
-    const safeTitle = baseTitle.replace(/[^a-zA-Z0-9_-]/g, '_') || 'resume';
-    const ext = path.extname(fullPath).toLowerCase() || '.pdf';
-    const downloadName = `${safeTitle}${ext}`;
-
-    if (ext === '.pdf') {
-      const pdfBuffer = getValidPdfBuffer(fullPath);
-      res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
-      res.setHeader('Content-Length', pdfBuffer.length);
-      return res.end(pdfBuffer);
-    }
-
-    let mimeType = 'application/pdf';
-    if (ext === '.docx') {
-      mimeType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-    } else if (ext === '.doc') {
-      mimeType = 'application/msword';
-    }
-
-    res.setHeader('Content-Type', mimeType);
-    res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
-    return res.download(fullPath, downloadName, (err) => {
-      if (err && !res.headersSent) {
-        return res.status(500).json({ success: false, message: 'Error transferring resume file.' });
-      }
+    return sendResumeBinaryResponse({
+      res,
+      fileUrl: resume.file_url,
+      fileData: resume.file_data,
+      resumeData: resume.resume_data,
+      resumeTitle: resume.title,
+      seekerContext: resume,
+      disposition: 'attachment',
     });
   } catch (error) {
     console.error('downloadResumeFile error:', error);
@@ -761,48 +730,15 @@ async function viewResumeFile(req, res) {
       return res.status(403).json({ success: false, message: 'Forbidden: Access denied.' });
     }
 
-    let fullPath = resolveSafeUploadPath(resume.file_url);
-
-    if (!fullPath || !fs.existsSync(fullPath)) {
-      if (resume.resume_data) {
-        if (!fs.existsSync(UPLOADS_DIR)) {
-          fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-        }
-        const generatedText = generateResumeText(resume, resume);
-        const genFileName = `resume_${resume.id}.pdf`;
-        fullPath = path.resolve(UPLOADS_DIR, genFileName);
-        fs.writeFileSync(fullPath, generatedText, 'utf8');
-      } else {
-        return res.status(404).json({
-          success: false,
-          message: 'Resume file is not available for this record.',
-        });
-      }
-    }
-
-    const baseTitle = (resume.title || `${resume.first_name || 'candidate'}_resume`).replace(/\.[^/.]+$/, '');
-    const safeTitle = baseTitle.replace(/[^a-zA-Z0-9_-]/g, '_') || 'resume';
-    const ext = path.extname(fullPath).toLowerCase() || '.pdf';
-    const viewName = `${safeTitle}${ext}`;
-
-    let mimeType = 'application/pdf';
-    if (ext === '.docx') {
-      mimeType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-    } else if (ext === '.doc') {
-      mimeType = 'application/msword';
-    }
-
-    if (ext === '.pdf') {
-      const pdfBuffer = getValidPdfBuffer(fullPath);
-      res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `inline; filename="${viewName}"`);
-      res.setHeader('Content-Length', pdfBuffer.length);
-      return res.end(pdfBuffer);
-    }
-
-    res.setHeader('Content-Type', mimeType);
-    res.setHeader('Content-Disposition', `inline; filename="${viewName}"`);
-    return res.sendFile(fullPath);
+    return sendResumeBinaryResponse({
+      res,
+      fileUrl: resume.file_url,
+      fileData: resume.file_data,
+      resumeData: resume.resume_data,
+      resumeTitle: resume.title,
+      seekerContext: resume,
+      disposition: 'inline',
+    });
   } catch (error) {
     console.error('viewResumeFile error:', error);
     return res.status(500).json({ success: false, message: 'Error retrieving resume file.' });

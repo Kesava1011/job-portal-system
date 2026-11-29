@@ -118,6 +118,7 @@ CREATE TABLE IF NOT EXISTS resumes (
     job_seeker_id INTEGER NOT NULL REFERENCES job_seekers(id) ON DELETE CASCADE,
     title VARCHAR(255) NOT NULL,
     file_url VARCHAR(500),
+    file_data TEXT, -- Base64 binary backup so uploads survive ephemeral container restarts
     resume_data TEXT, -- JSON structured data for the resume builder
     is_default BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,

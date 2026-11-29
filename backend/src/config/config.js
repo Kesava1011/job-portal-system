@@ -21,7 +21,15 @@ module.exports = {
   pgDatabase: process.env.PGDATABASE || 'job_portal',
   pgUser: process.env.PGUSER || 'postgres',
   pgPassword: process.env.PGPASSWORD || 'postgres',
-  uploadDir: path.resolve(__dirname, '../../uploads'),
+  pgSsl: process.env.PGSSL || '',
+  allowSqliteInProd: process.env.ALLOW_SQLITE_IN_PROD === 'true',
+  seedDemoData:
+    process.env.SEED_DEMO_DATA !== undefined
+      ? process.env.SEED_DEMO_DATA === 'true'
+      : nodeEnv !== 'production',
+  uploadDir: process.env.UPLOAD_DIR
+    ? path.resolve(process.env.UPLOAD_DIR)
+    : path.resolve(__dirname, '../../uploads'),
   smtpHost: process.env.SMTP_HOST || '',
   smtpPort: process.env.SMTP_PORT || '587',
   smtpUser: process.env.SMTP_USER || '',

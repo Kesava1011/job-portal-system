@@ -9,7 +9,13 @@ async function authenticate(req, res, next) {
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
       token = authHeader.split(' ')[1];
-    } else if (req.query && req.query.token) {
+    } else if (
+      req.method === 'GET' &&
+      req.query &&
+      req.query.token &&
+      /\/(view|download)$/.test(req.path)
+    ) {
+      // Allow query token only for direct GET document stream/iframe endpoints
       token = req.query.token;
     }
 

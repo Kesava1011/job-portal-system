@@ -1,6 +1,9 @@
 const path = require('path');
+const fs = require('fs');
+const config = require('../config/config');
+const { createPdfFromText, getValidPdfBufferFromBuffer } = require('./pdfGenerator');
 
-const UPLOADS_DIR = path.resolve(__dirname, '../../uploads');
+const UPLOADS_DIR = config.uploadDir;
 
 /**
  * Resolves a stored file URL safely inside the uploads directory, preventing path traversal.
@@ -129,8 +132,85 @@ function generateResumeText(resume, seeker = {}) {
   return content;
 }
 
+/**
+ * Encodes a newly uploaded file on disk to base64 for durable DB persistence.
+ */
+function readUploadedFileBase64(filePath) {
+  if (!filePath || !fs.existsSync(filePath)) return null;
+  return fs.readFileSync(filePath).toString('base64');
+}
+
+function getMimeTypeForExt(ext) {
+  if (ext === '.docx') {
+    return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  }
+  if (ext === '.doc') {
+    return 'application/msword';
+  }
+  return 'application/pdf';
+}
+
+/**
+ * Resolves a resume file from disk, base64 DB backup, or resume builder JSON,
+ * and streams it with safe headers for inline view or attachment download.
+ */
+function sendResumeBinaryResponse({
+  res,
+  fileUrl,
+  fileData,
+  resumeData,
+  resumeTitle,
+  seekerContext = {},
+  disposition = 'attachment',
+  notFoundMessage = 'Resume file is not available for this record.',
+}) {
+  const safePath = resolveSafeUploadPath(fileUrl);
+  let fileBuffer = null;
+  let ext = safePath ? path.extname(safePath).toLowerCase() : '';
+
+  if (safePath && fs.existsSync(safePath)) {
+    fileBuffer = fs.readFileSync(safePath);
+  } else if (fileData) {
+    fileBuffer = Buffer.from(fileData, 'base64');
+    if (!ext && resumeTitle) {
+      ext = path.extname(resumeTitle).toLowerCase();
+    }
+    // Best-effort restore onto disk cache
+    if (safePath) {
+      try {
+        if (!fs.existsSync(UPLOADS_DIR)) {
+          fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+        }
+        fs.writeFileSync(safePath, fileBuffer);
+      } catch {
+        // Non-fatal if container filesystem is read-only
+      }
+    }
+  } else if (resumeData) {
+    const generatedText = generateResumeText({ resume_data: resumeData, title: resumeTitle }, seekerContext);
+    fileBuffer = createPdfFromText(generatedText);
+    ext = '.pdf';
+  } else {
+    return res.status(404).json({ success: false, message: notFoundMessage });
+  }
+
+  ext = ext || '.pdf';
+  const defaultTitle = `${seekerContext.first_name || 'candidate'}${seekerContext.last_name ? `_${seekerContext.last_name}` : ''}_resume`;
+  const baseTitle = (resumeTitle || defaultTitle).replace(/\.[^/.]+$/, '');
+  const safeTitle = baseTitle.replace(/[^a-zA-Z0-9_-]/g, '_') || 'resume';
+  const fileName = `${safeTitle}${ext}`;
+
+  const outputBuffer = ext === '.pdf' ? getValidPdfBufferFromBuffer(fileBuffer) : fileBuffer;
+  res.setHeader('Content-Type', getMimeTypeForExt(ext));
+  res.setHeader('Content-Disposition', `${disposition}; filename="${fileName}"`);
+  res.setHeader('Content-Length', outputBuffer.length);
+  return res.end(outputBuffer);
+}
+
 module.exports = {
   UPLOADS_DIR,
   resolveSafeUploadPath,
   generateResumeText,
+  readUploadedFileBase64,
+  sendResumeBinaryResponse,
 };

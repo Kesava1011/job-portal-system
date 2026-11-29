@@ -250,6 +250,21 @@ function createPdfFromText(rawText) {
 }
 
 /**
+ * Checks if a Buffer is a valid binary PDF (starts with %PDF-).
+ * If not, converts its UTF-8 text into a compliant PDF buffer.
+ */
+function getValidPdfBufferFromBuffer(rawBuffer) {
+  const isPdf = rawBuffer.length >= 5 && rawBuffer.slice(0, 5).toString('ascii') === '%PDF-';
+
+  if (isPdf) {
+    return rawBuffer;
+  }
+
+  const textContent = rawBuffer.toString('utf8');
+  return createPdfFromText(textContent);
+}
+
+/**
  * Checks if a file is a valid binary PDF (starts with %PDF-).
  * If not, converts its text into a compliant PDF buffer.
  */
@@ -258,19 +273,11 @@ function getValidPdfBuffer(filePath) {
     throw new Error(`File does not exist: ${filePath}`);
   }
 
-  const rawBuffer = fs.readFileSync(filePath);
-  const isPdf = rawBuffer.length >= 5 && rawBuffer.slice(0, 5).toString('ascii') === '%PDF-';
-
-  if (isPdf) {
-    return rawBuffer;
-  }
-
-  // It's a text-based resume saved with .pdf extension
-  const textContent = rawBuffer.toString('utf8');
-  return createPdfFromText(textContent);
+  return getValidPdfBufferFromBuffer(fs.readFileSync(filePath));
 }
 
 module.exports = {
   createPdfFromText,
   getValidPdfBuffer,
+  getValidPdfBufferFromBuffer,
 };

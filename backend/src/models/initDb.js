@@ -1,6 +1,7 @@
 const db = require('../config/db');
 const fs = require('fs');
 const path = require('path');
+const config = require('../config/config');
 
 const schemaSqlite = `
 CREATE TABLE IF NOT EXISTS users (
@@ -109,6 +110,7 @@ CREATE TABLE IF NOT EXISTS resumes (
     job_seeker_id INTEGER NOT NULL REFERENCES job_seekers(id) ON DELETE CASCADE,
     title TEXT NOT NULL,
     file_url TEXT,
+    file_data TEXT,
     resume_data TEXT,
     is_default INTEGER DEFAULT 0,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -360,23 +362,31 @@ async function seedData() {
   console.log('✅ [Database] Seed data successfully populated!');
 }
 
+async function ensureSchemaMigrations(driver) {
+  if (driver === 'pg') {
+    await db.query('ALTER TABLE resumes ADD COLUMN IF NOT EXISTS file_data TEXT');
+  } else {
+    const cols = await db.query('PRAGMA table_info(resumes)');
+    const hasFileData = cols.rows.some((c) => c.name === 'file_data');
+    if (!hasFileData) {
+      await db.query('ALTER TABLE resumes ADD COLUMN file_data TEXT');
+    }
+  }
+}
+
 async function setupDatabase() {
   await db.initDatabase();
   const driver = db.getDriver();
 
   if (driver === 'pg') {
     // If connected to PostgreSQL, execute schema.sql if tables don't exist
-    try {
-      const check = await db.query("SELECT to_regclass('public.users') as tbl");
-      if (!check.rows[0]?.tbl) {
-        console.log('📦 [Database] Creating PostgreSQL tables from schema.sql...');
-        const schemaPath = path.resolve(__dirname, 'schema.sql');
-        const schemaFile = fs.readFileSync(schemaPath, 'utf8');
-        await db.query(schemaFile);
-        console.log('✅ [Database] PostgreSQL tables created successfully.');
-      }
-    } catch (e) {
-      console.warn('⚠️ Error checking PG tables, running fallback creation:', e.message);
+    const check = await db.query("SELECT to_regclass('public.users') as tbl");
+    if (!check.rows[0]?.tbl) {
+      console.log('📦 [Database] Creating PostgreSQL tables from schema.sql...');
+      const schemaPath = path.resolve(__dirname, 'schema.sql');
+      const schemaFile = fs.readFileSync(schemaPath, 'utf8');
+      await db.query(schemaFile);
+      console.log('✅ [Database] PostgreSQL tables created successfully.');
     }
   } else {
     // SQLite execution
@@ -391,7 +401,13 @@ async function setupDatabase() {
     console.log('✅ [Database] Relational tables verified / created.');
   }
 
-  await seedData();
+  await ensureSchemaMigrations(driver);
+
+  if (config.seedDemoData) {
+    await seedData();
+  } else {
+    console.log('ℹ️ [Database] SEED_DEMO_DATA is disabled; skipping automatic demo data seeding.');
+  }
 }
 
 // Allow running directly: node src/models/initDb.js

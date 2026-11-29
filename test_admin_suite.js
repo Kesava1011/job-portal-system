@@ -303,7 +303,7 @@ async function runAdminDashboardTestSuite() {
   assert(Array.isArray(statsData.recentStatusUpdates), 'Activity Feed: Status progression log retrieved from DB');
 
   console.log('\n==============================================================');
-  console.log(`🎯 ADMIN DASHBOARD TEST RESULTS: ${passed} / ${total} TESTS PASSED (${Math.round((passed/total)*100)}%)`);
+  console.log(`🎯 ADMIN DASHBOARD TEST RESULTS: ${passed} / ${total} TESTS PASSED (${Math.round((passed / total) * 100)}%)`);
   console.log('==============================================================');
 
   if (passed === total) {

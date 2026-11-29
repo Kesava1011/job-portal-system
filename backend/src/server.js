@@ -17,16 +17,34 @@ const notificationRoutes = require('./routes/notificationRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 
 const app = express();
+app.set('trust proxy', 1);
 
 // Middlewares
 const allowedOrigins = (config.corsOrigin || '*')
   .split(',')
-  .map((o) => o.trim())
+  .map((o) => o.trim().replace(/\/+$/, ''))
   .filter(Boolean);
+
+if (config.nodeEnv === 'production' && allowedOrigins.includes('*')) {
+  console.warn('⚠️ [Security] CORS_ORIGIN / FRONTEND_URL is not restricted in production (currently allows *).');
+}
+
+function isOriginAllowed(origin) {
+  if (!origin || allowedOrigins.includes('*')) return true;
+  const normalized = origin.replace(/\/+$/, '');
+  return allowedOrigins.some((pattern) => {
+    if (pattern === normalized) return true;
+    if (pattern.includes('*')) {
+      const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+      return new RegExp(`^${escaped}$`).test(normalized);
+    }
+    return false;
+  });
+}
 
 app.use(cors({
   origin: (origin, callback) => {
-    if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
+    if (isOriginAllowed(origin)) {
       return callback(null, true);
     }
     return callback(new Error('Not allowed by CORS'));
@@ -39,7 +57,7 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 // Serve only public image assets (avatars/logos) statically; block direct unauthenticated access to resumes
-const uploadsRoot = path.resolve(__dirname, '../uploads');
+const uploadsRoot = config.uploadDir;
 app.use('/uploads', (req, res, next) => {
   if (!/\.(png|jpg|jpeg|webp)$/i.test(req.path)) {
     return res.status(403).json({ success: false, message: 'Forbidden: Direct access to uploaded documents is disabled. Use authenticated API endpoints.' });

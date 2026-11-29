@@ -1,12 +1,18 @@
 const { Pool } = require('pg');
-const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
-const fs = require('fs');
 const config = require('./config');
 
 let dbDriver = null; // 'pg' or 'sqlite'
 let pgPool = null;
 let sqliteDb = null;
+
+function resolvePgSslOption() {
+  if (config.pgSsl === 'false') return false;
+  if (config.pgSsl === 'true' || config.nodeEnv === 'production') {
+    return { rejectUnauthorized: false };
+  }
+  return false;
+}
 
 // Initialize connection
 async function initDatabase() {
@@ -15,15 +21,21 @@ async function initDatabase() {
 
   if (hasPgConfig) {
     try {
+      const ssl = resolvePgSslOption();
       const poolConfig = config.databaseUrl
-        ? { connectionString: config.databaseUrl, ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false }
+        ? {
+            connectionString: config.databaseUrl,
+            ssl,
+            connectionTimeoutMillis: 15000,
+          }
         : {
             host: config.pgHost,
             port: config.pgPort,
             database: config.pgDatabase,
             user: config.pgUser,
             password: config.pgPassword,
-            connectionTimeoutMillis: 3000,
+            ssl,
+            connectionTimeoutMillis: 15000,
           };
 
       const testPool = new Pool(poolConfig);
@@ -33,14 +45,21 @@ async function initDatabase() {
       console.log('✅ [Database] Successfully connected to PostgreSQL database!');
       return;
     } catch (err) {
+      if (config.nodeEnv === 'production' && !config.allowSqliteInProd) {
+        throw new Error(`FATAL: Failed to connect to PostgreSQL in production (${err.message}).`);
+      }
       console.warn(`⚠️ [Database] Could not connect to PostgreSQL (${err.message}).`);
-      console.warn('⚡ [Database] Falling back to Embedded Relational Database (SQLite) for instant 100% functionality without local PG installation.');
+      console.warn('⚡ [Database] Falling back to Embedded Relational Database (SQLite) for local development.');
     }
   } else {
+    if (config.nodeEnv === 'production' && !config.allowSqliteInProd) {
+      throw new Error('FATAL: PostgreSQL configuration (DATABASE_URL or PGHOST/PGDATABASE) is required in production.');
+    }
     console.log('⚡ [Database] No PostgreSQL DATABASE_URL found. Initializing Relational Embedded Database (SQLite) with identical schema.');
   }
 
-  // SQLite Relational Fallback
+  // SQLite Relational Fallback (loaded lazily so environments omitting optional sqlite3 can run PG cleanly)
+  const sqlite3 = require('sqlite3').verbose();
   dbDriver = 'sqlite';
   const dbPath = path.resolve(__dirname, '../../job_portal.db');
   
@@ -78,10 +97,10 @@ function formatQueryAndParamsForSqlite(sql, params) {
   return { formattedSql: formatted, formattedParams: newParams };
 }
 
-// Unified query function
-async function query(sql, params = []) {
+// Unified query function (omit params for multi-statement DDL such as schema.sql on PG)
+async function query(sql, params) {
   if (dbDriver === 'pg') {
-    const res = await pgPool.query(sql, params);
+    const res = params === undefined ? await pgPool.query(sql) : await pgPool.query(sql, params);
     return {
       rows: res.rows,
       rowCount: res.rowCount,
@@ -94,11 +113,11 @@ async function query(sql, params = []) {
       return reject(new Error('Database not initialized yet.'));
     }
 
-    const { formattedSql, formattedParams } = formatQueryAndParamsForSqlite(sql, params);
+    const { formattedSql, formattedParams } = formatQueryAndParamsForSqlite(sql, params || []);
     const trimmed = formattedSql.trim().toUpperCase();
 
-    // SELECT or statements with RETURNING return rows
-    if (trimmed.startsWith('SELECT') || trimmed.includes('RETURNING')) {
+    // SELECT, PRAGMA queries (e.g. table_info), or statements with RETURNING return rows
+    if (trimmed.startsWith('SELECT') || (trimmed.startsWith('PRAGMA') && !trimmed.includes('=')) || trimmed.includes('RETURNING')) {
       sqliteDb.all(formattedSql, formattedParams, function (err, rows) {
         if (err) return reject(err);
         resolve({

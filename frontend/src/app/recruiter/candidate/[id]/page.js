@@ -184,7 +184,6 @@ function CandidateDetailContent() {
     );
   }
 
-  const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:5000';
   const targetAppId = appId || candidate?.application_id || candidate?.application?.application_id;
 
   return (

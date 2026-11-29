@@ -1,10 +1,8 @@
 const path = require('path');
-const fs = require('fs');
 const db = require('../config/db');
 const { calculateMatchScore } = require('../services/recommendationService');
 const emailService = require('../services/emailService');
-const { getValidPdfBuffer } = require('../utils/pdfGenerator');
-const { UPLOADS_DIR, resolveSafeUploadPath, generateResumeText } = require('../utils/resumeUtils');
+const { readUploadedFileBase64, sendResumeBinaryResponse } = require('../utils/resumeUtils');
 
 // Apply for a job
 async function applyForJob(req, res) {
@@ -41,16 +39,17 @@ async function applyForJob(req, res) {
       }
 
       const fileUrl = `/uploads/${req.file.filename}`;
+      const fileData = readUploadedFileBase64(req.file.path);
       const title = req.file.originalname;
 
       const existingRes = await db.query('SELECT id FROM resumes WHERE job_seeker_id = $1', [seekerId]);
       const isDefault = db.toDbBool(existingRes.rows.length === 0);
 
       const newResumeRes = await db.query(`
-        INSERT INTO resumes (job_seeker_id, title, file_url, is_default)
-        VALUES ($1, $2, $3, $4)
+        INSERT INTO resumes (job_seeker_id, title, file_url, file_data, is_default)
+        VALUES ($1, $2, $3, $4, $5)
         RETURNING id
-      `, [seekerId, title, fileUrl, isDefault]);
+      `, [seekerId, title, fileUrl, fileData, isDefault]);
 
       resumeId = newResumeRes.rows[0]?.id || newResumeRes.lastID;
     }
@@ -656,118 +655,89 @@ async function getCandidateDetail(req, res) {
   }
 }
 
+// Shared helper to resolve and stream an application's resume (inline or attachment)
+async function streamApplicationResume(req, res, disposition) {
+  const { id } = req.params; // application_id
+
+  const appRes = await db.query(`
+    SELECT a.*, j.recruiter_id, j.title as job_title,
+           js.id as seeker_id, js.first_name, js.last_name, js.phone, js.headline, js.bio, js.location,
+           u.email as candidate_email,
+           r.id as r_id, r.title as r_title, r.file_url as r_file_url, r.file_data as r_file_data, r.resume_data as r_resume_data
+    FROM applications a
+    JOIN jobs j ON a.job_id = j.id
+    JOIN job_seekers js ON a.job_seeker_id = js.id
+    JOIN users u ON js.user_id = u.id
+    LEFT JOIN resumes r ON a.resume_id = r.id
+    WHERE a.id = $1
+  `, [id]);
+
+  if (appRes.rows.length === 0) {
+    return res.status(404).json({ success: false, message: 'Application not found.' });
+  }
+
+  const app = appRes.rows[0];
+  const verb = disposition === 'inline' ? 'view' : 'download';
+
+  if (req.user.role === 'recruiter') {
+    if (!req.user.recruiter_id || app.recruiter_id !== req.user.recruiter_id) {
+      return res.status(403).json({
+        success: false,
+        message: `Forbidden: You can only ${verb} resumes for candidates who applied to your job postings.`,
+      });
+    }
+  } else if (req.user.role === 'job_seeker' || req.user.role === 'candidate') {
+    if (app.job_seeker_id !== req.user.job_seeker_id) {
+      return res.status(403).json({ success: false, message: `Forbidden: You can only ${verb} your own application resume.` });
+    }
+  } else if (req.user.role !== 'admin') {
+    return res.status(403).json({ success: false, message: 'Forbidden: Access denied.' });
+  }
+
+  let fileUrl = app.r_file_url;
+  let fileData = app.r_file_data;
+  let resumeTitle = app.r_title;
+  let resumeData = app.r_resume_data;
+
+  // Fallback if application had no resume_id or empty file_url
+  if (!fileUrl && !fileData && !resumeData) {
+    const fallbackRes = await db.query(`
+      SELECT id, title, file_url, file_data, resume_data FROM resumes
+      WHERE job_seeker_id = $1 AND ((file_url IS NOT NULL AND file_url != '') OR file_data IS NOT NULL OR resume_data IS NOT NULL)
+      ORDER BY is_default DESC, id ASC
+      LIMIT 1
+    `, [app.job_seeker_id]);
+    if (fallbackRes.rows.length > 0) {
+      fileUrl = fallbackRes.rows[0].file_url;
+      fileData = fallbackRes.rows[0].file_data;
+      resumeTitle = fallbackRes.rows[0].title;
+      resumeData = fallbackRes.rows[0].resume_data;
+    }
+  }
+
+  if (!fileUrl && !fileData && !resumeData) {
+    return res.status(404).json({
+      success: false,
+      message: 'Resume file is not available for this candidate.',
+    });
+  }
+
+  return sendResumeBinaryResponse({
+    res,
+    fileUrl,
+    fileData,
+    resumeData,
+    resumeTitle,
+    seekerContext: app,
+    disposition,
+    notFoundMessage: 'Resume file does not exist on server.',
+  });
+}
+
 // Download resume attached to an application directly with auth and permission checks
 async function downloadApplicationResume(req, res) {
   try {
-    const { id } = req.params; // application_id
-
-    const appRes = await db.query(`
-      SELECT a.*, j.recruiter_id, j.title as job_title,
-             js.id as seeker_id, js.first_name, js.last_name, js.phone, js.headline, js.bio, js.location,
-             u.email as candidate_email,
-             r.id as r_id, r.title as r_title, r.file_url as r_file_url, r.resume_data as r_resume_data
-      FROM applications a
-      JOIN jobs j ON a.job_id = j.id
-      JOIN job_seekers js ON a.job_seeker_id = js.id
-      JOIN users u ON js.user_id = u.id
-      LEFT JOIN resumes r ON a.resume_id = r.id
-      WHERE a.id = $1
-    `, [id]);
-
-    if (appRes.rows.length === 0) {
-      return res.status(404).json({ success: false, message: 'Application not found.' });
-    }
-
-    const app = appRes.rows[0];
-
-    // Authorization check
-    if (req.user.role === 'recruiter') {
-      if (!req.user.recruiter_id || app.recruiter_id !== req.user.recruiter_id) {
-        return res.status(403).json({
-          success: false,
-          message: 'Forbidden: You can only download resumes for candidates who applied to your job postings.',
-        });
-      }
-    } else if (req.user.role === 'job_seeker' || req.user.role === 'candidate') {
-      if (app.job_seeker_id !== req.user.job_seeker_id) {
-        return res.status(403).json({ success: false, message: 'Forbidden: You can only download your own application resume.' });
-      }
-    } else if (req.user.role !== 'admin') {
-      return res.status(403).json({ success: false, message: 'Forbidden: Access denied.' });
-    }
-
-    // Identify resume
-    let fileUrl = app.r_file_url;
-    let resumeTitle = app.r_title;
-    let resumeData = app.r_resume_data;
-    let resumeId = app.r_id;
-
-    // Fallback if application had no resume_id or empty file_url
-    if (!fileUrl && !resumeData) {
-      const fallbackRes = await db.query(`
-        SELECT id, title, file_url, resume_data FROM resumes
-        WHERE job_seeker_id = $1 AND ((file_url IS NOT NULL AND file_url != '') OR resume_data IS NOT NULL)
-        ORDER BY is_default DESC, id ASC
-        LIMIT 1
-      `, [app.job_seeker_id]);
-      if (fallbackRes.rows.length > 0) {
-        fileUrl = fallbackRes.rows[0].file_url;
-        resumeTitle = fallbackRes.rows[0].title;
-        resumeData = fallbackRes.rows[0].resume_data;
-        resumeId = fallbackRes.rows[0].id;
-      }
-    }
-
-    if (!fileUrl && !resumeData) {
-      return res.status(404).json({
-        success: false,
-        message: 'Resume file is not available for this candidate.',
-      });
-    }
-
-    let fullPath = resolveSafeUploadPath(fileUrl);
-
-    if (!fullPath || !fs.existsSync(fullPath)) {
-      if (resumeData) {
-        if (!fs.existsSync(UPLOADS_DIR)) {
-          fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-        }
-        const generated = generateResumeText({ resume_data: resumeData, title: resumeTitle }, app);
-        const genFileName = `resume_${resumeId || app.application_id}.pdf`;
-        fullPath = path.resolve(UPLOADS_DIR, genFileName);
-        fs.writeFileSync(fullPath, generated, 'utf8');
-      } else {
-        return res.status(404).json({ success: false, message: 'Resume file does not exist on server.' });
-      }
-    }
-
-    const baseTitle = (resumeTitle || `${app.first_name || 'Candidate'}_${app.last_name || ''}_Resume`).replace(/\.[^/.]+$/, '');
-    const safeTitle = baseTitle.replace(/[^a-zA-Z0-9_-]/g, '_') || 'Resume';
-    const ext = path.extname(fullPath).toLowerCase() || '.pdf';
-    const downloadName = `${safeTitle}${ext}`;
-
-    if (ext === '.pdf') {
-      const pdfBuffer = getValidPdfBuffer(fullPath);
-      res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
-      res.setHeader('Content-Length', pdfBuffer.length);
-      return res.end(pdfBuffer);
-    }
-
-    let mimeType = 'application/pdf';
-    if (ext === '.docx') {
-      mimeType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-    } else if (ext === '.doc') {
-      mimeType = 'application/msword';
-    }
-
-    res.setHeader('Content-Type', mimeType);
-    res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
-    return res.download(fullPath, downloadName, (err) => {
-      if (err && !res.headersSent) {
-        return res.status(500).json({ success: false, message: 'Error transferring resume file.' });
-      }
-    });
+    return await streamApplicationResume(req, res, 'attachment');
   } catch (error) {
     console.error('downloadApplicationResume error:', error);
     return res.status(500).json({ success: false, message: 'Error downloading resume file.' });
@@ -777,110 +747,7 @@ async function downloadApplicationResume(req, res) {
 // View application resume file directly in browser (inline stream) with auth and permission checks
 async function viewApplicationResume(req, res) {
   try {
-    const { id } = req.params; // application_id
-
-    const appRes = await db.query(`
-      SELECT a.*, j.recruiter_id, j.title as job_title,
-             js.id as seeker_id, js.first_name, js.last_name, js.phone, js.headline, js.bio, js.location,
-             u.email as candidate_email,
-             r.id as r_id, r.title as r_title, r.file_url as r_file_url, r.resume_data as r_resume_data
-      FROM applications a
-      JOIN jobs j ON a.job_id = j.id
-      JOIN job_seekers js ON a.job_seeker_id = js.id
-      JOIN users u ON js.user_id = u.id
-      LEFT JOIN resumes r ON a.resume_id = r.id
-      WHERE a.id = $1
-    `, [id]);
-
-    if (appRes.rows.length === 0) {
-      return res.status(404).json({ success: false, message: 'Application not found.' });
-    }
-
-    const app = appRes.rows[0];
-
-    // Authorization check
-    if (req.user.role === 'recruiter') {
-      if (!req.user.recruiter_id || app.recruiter_id !== req.user.recruiter_id) {
-        return res.status(403).json({
-          success: false,
-          message: 'Forbidden: You can only view resumes for candidates who applied to your job postings.',
-        });
-      }
-    } else if (req.user.role === 'job_seeker' || req.user.role === 'candidate') {
-      if (app.job_seeker_id !== req.user.job_seeker_id) {
-        return res.status(403).json({ success: false, message: 'Forbidden: You can only view your own application resume.' });
-      }
-    } else if (req.user.role !== 'admin') {
-      return res.status(403).json({ success: false, message: 'Forbidden: Access denied.' });
-    }
-
-    // Identify resume
-    let fileUrl = app.r_file_url;
-    let resumeTitle = app.r_title;
-    let resumeData = app.r_resume_data;
-    let resumeId = app.r_id;
-
-    if (!fileUrl && !resumeData) {
-      const fallbackRes = await db.query(`
-        SELECT id, title, file_url, resume_data FROM resumes
-        WHERE job_seeker_id = $1 AND ((file_url IS NOT NULL AND file_url != '') OR resume_data IS NOT NULL)
-        ORDER BY is_default DESC, id ASC
-        LIMIT 1
-      `, [app.job_seeker_id]);
-      if (fallbackRes.rows.length > 0) {
-        fileUrl = fallbackRes.rows[0].file_url;
-        resumeTitle = fallbackRes.rows[0].title;
-        resumeData = fallbackRes.rows[0].resume_data;
-        resumeId = fallbackRes.rows[0].id;
-      }
-    }
-
-    if (!fileUrl && !resumeData) {
-      return res.status(404).json({
-        success: false,
-        message: 'Resume file is not available for this candidate.',
-      });
-    }
-
-    let fullPath = resolveSafeUploadPath(fileUrl);
-
-    if (!fullPath || !fs.existsSync(fullPath)) {
-      if (resumeData) {
-        if (!fs.existsSync(UPLOADS_DIR)) {
-          fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-        }
-        const generated = generateResumeText({ resume_data: resumeData, title: resumeTitle }, app);
-        const genFileName = `resume_${resumeId || app.application_id}.pdf`;
-        fullPath = path.resolve(UPLOADS_DIR, genFileName);
-        fs.writeFileSync(fullPath, generated, 'utf8');
-      } else {
-        return res.status(404).json({ success: false, message: 'Resume file does not exist on server.' });
-      }
-    }
-
-    const baseTitle = (resumeTitle || `${app.first_name || 'Candidate'}_${app.last_name || ''}_Resume`).replace(/\.[^/.]+$/, '');
-    const safeTitle = baseTitle.replace(/[^a-zA-Z0-9_-]/g, '_') || 'Resume';
-    const ext = path.extname(fullPath).toLowerCase() || '.pdf';
-    const viewName = `${safeTitle}${ext}`;
-
-    let mimeType = 'application/pdf';
-    if (ext === '.docx') {
-      mimeType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-    } else if (ext === '.doc') {
-      mimeType = 'application/msword';
-    }
-
-    if (ext === '.pdf') {
-      const pdfBuffer = getValidPdfBuffer(fullPath);
-      res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `inline; filename="${viewName}"`);
-      res.setHeader('Content-Length', pdfBuffer.length);
-      return res.end(pdfBuffer);
-    }
-
-    res.setHeader('Content-Type', mimeType);
-    res.setHeader('Content-Disposition', `inline; filename="${viewName}"`);
-    return res.sendFile(fullPath);
+    return await streamApplicationResume(req, res, 'inline');
   } catch (error) {
     console.error('viewApplicationResume error:', error);
     return res.status(500).json({ success: false, message: 'Error retrieving resume file.' });
