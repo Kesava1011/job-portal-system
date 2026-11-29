@@ -62,26 +62,30 @@ export default function SeekerProfilePage() {
   const [newProj, setNewProj] = useState({ title: '', description: '', techStack: '', liveUrl: '', repoUrl: '' });
   const [newCert, setNewCert] = useState({ name: '', issuingOrganization: '', issueDate: '', expirationDate: '', credentialId: '', credentialUrl: '' });
 
+  const applyProfileRes = (res) => {
+    if (res.success && res.profile) {
+      setProfile(res.profile);
+      setFormData({
+        firstName: res.profile.first_name || '',
+        lastName: res.profile.last_name || '',
+        phone: res.profile.phone || '',
+        headline: res.profile.headline || '',
+        bio: res.profile.bio || '',
+        location: res.profile.location || '',
+        experienceYears: res.profile.experience_years || 0,
+        currentSalary: res.profile.current_salary || '',
+        expectedSalary: res.profile.expected_salary || '',
+        githubUrl: res.profile.github_url || '',
+        linkedinUrl: res.profile.linkedin_url || '',
+        portfolioUrl: res.profile.portfolio_url || '',
+      });
+    }
+  };
+
   const fetchProfile = async () => {
     try {
       const res = await userService.getProfile();
-      if (res.success && res.profile) {
-        setProfile(res.profile);
-        setFormData({
-          firstName: res.profile.first_name || '',
-          lastName: res.profile.last_name || '',
-          phone: res.profile.phone || '',
-          headline: res.profile.headline || '',
-          bio: res.profile.bio || '',
-          location: res.profile.location || '',
-          experienceYears: res.profile.experience_years || 0,
-          currentSalary: res.profile.current_salary || '',
-          expectedSalary: res.profile.expected_salary || '',
-          githubUrl: res.profile.github_url || '',
-          linkedinUrl: res.profile.linkedin_url || '',
-          portfolioUrl: res.profile.portfolio_url || '',
-        });
-      }
+      applyProfileRes(res);
     } catch (err) {
       console.error(err);
       setAlert({ type: 'error', message: 'Failed to load candidate profile.' });
@@ -91,9 +95,22 @@ export default function SeekerProfilePage() {
   };
 
   useEffect(() => {
-    if (user && isSeeker) {
-      fetchProfile();
-    }
+    if (!user || !isSeeker) return;
+    let isMounted = true;
+    userService.getProfile()
+      .then((res) => {
+        if (isMounted) applyProfileRes(res);
+      })
+      .catch((err) => {
+        console.error(err);
+        if (isMounted) setAlert({ type: 'error', message: 'Failed to load candidate profile.' });
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => {
+      isMounted = false;
+    };
   }, [user, isSeeker]);
 
   const handleProfileSubmit = async (e) => {

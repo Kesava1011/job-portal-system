@@ -29,7 +29,6 @@ export default function ResumeViewerModal({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [viewUrl, setViewUrl] = useState(null);
-  const [remoteUrl, setRemoteUrl] = useState(null);
   const [isWordDoc, setIsWordDoc] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [downloading, setDownloading] = useState(false);
@@ -48,29 +47,21 @@ export default function ResumeViewerModal({
 
   const handleModalClose = () => {
     cleanupBlobUrl();
+    setLoading(true);
+    setError(null);
+    setViewUrl(null);
+    setIsWordDoc(false);
+    setZoom(1);
+    setIframeError(false);
     onClose();
   };
 
   useEffect(() => {
-    if (!isOpen) {
-      cleanupBlobUrl();
-      setLoading(true);
-      setError(null);
-      setViewUrl(null);
-      setRemoteUrl(null);
-      setIsWordDoc(false);
-      setZoom(1);
-      setIframeError(false);
-      return;
-    }
+    if (!isOpen) return;
 
     let isMounted = true;
 
     async function loadResume() {
-      setLoading(true);
-      setError(null);
-      setIframeError(false);
-
       if (!applicationId && !resumeId) {
         if (isMounted) {
           setError('Resume not available for this candidate.');
@@ -89,10 +80,9 @@ export default function ResumeViewerModal({
           ? `/applications/${applicationId}/resume/view`
           : `/resumes/${resumeId}/view`;
 
-        const fullUrl = `${backendUrl}/api${endpoint}?token=${encodeURIComponent(token)}`;
-        setRemoteUrl(fullUrl);
+        const fullUrl = `${backendUrl}/api${endpoint}`;
 
-        // Fetch resume binary data through authenticated endpoint
+        // Fetch resume binary data through authenticated Authorization header
         const response = await fetch(fullUrl, {
           method: 'GET',
           headers: {
@@ -144,17 +134,12 @@ export default function ResumeViewerModal({
 
         setIsWordDoc(isDoc);
 
-        if (isDoc) {
-          setViewUrl(fullUrl);
-        } else {
-          // Convert binary stream to a same-origin Blob URL for reliable inline rendering
-          const blob = await response.blob();
-          const pdfBlob = new Blob([blob], { type: 'application/pdf' });
-          cleanupBlobUrl();
-          const objectUrl = URL.createObjectURL(pdfBlob);
-          blobUrlRef.current = objectUrl;
-          setViewUrl(objectUrl);
-        }
+        const blob = await response.blob();
+        const typedBlob = isDoc ? blob : new Blob([blob], { type: 'application/pdf' });
+        cleanupBlobUrl();
+        const objectUrl = URL.createObjectURL(typedBlob);
+        blobUrlRef.current = objectUrl;
+        setViewUrl(objectUrl);
       } catch (err) {
         if (isMounted) {
           console.error('[ResumeViewerModal] Load error:', err);
@@ -182,9 +167,8 @@ export default function ResumeViewerModal({
   const handleResetZoom = () => setZoom(1);
 
   const handleOpenNewTab = () => {
-    const targetUrl = remoteUrl || viewUrl;
-    if (targetUrl) {
-      window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    if (viewUrl) {
+      window.open(viewUrl, '_blank', 'noopener,noreferrer');
     }
   };
 

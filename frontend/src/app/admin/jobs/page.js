@@ -32,25 +32,25 @@ export default function AdminJobsPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
 
-  const fetchJobs = async () => {
-    setLoading(true);
-    try {
-      const res = await adminService.getJobs({ search, status: statusFilter });
-      if (res.success) {
-        setJobs(res.jobs || []);
-      }
-    } catch (err) {
-      console.error(err);
-      setAlert({ type: 'error', message: 'Failed to retrieve jobs.' });
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    if (user && isAdmin) {
-      fetchJobs();
-    }
+    if (!user || !isAdmin) return;
+    let isMounted = true;
+    adminService.getJobs({ search, status: statusFilter })
+      .then((res) => {
+        if (isMounted && res.success) {
+          setJobs(res.jobs || []);
+        }
+      })
+      .catch((err) => {
+        console.error(err);
+        if (isMounted) setAlert({ type: 'error', message: 'Failed to retrieve jobs.' });
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => {
+      isMounted = false;
+    };
   }, [user, isAdmin, search, statusFilter]);
 
   const handleDeleteJob = async (jobId, title) => {

@@ -125,8 +125,15 @@ function getDriver() {
   return dbDriver;
 }
 
+// Return driver-compatible boolean value (PG requires boolean for BOOLEAN columns, SQLite uses 1/0)
+function toDbBool(value) {
+  const b = Boolean(value);
+  return dbDriver === 'pg' ? b : (b ? 1 : 0);
+}
+
 module.exports = {
   initDatabase,
   query,
   getDriver,
+  toDbBool,
 };

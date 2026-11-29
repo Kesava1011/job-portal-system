@@ -79,6 +79,12 @@ async function updateProfile(req, res) {
 
     const seekerId = seekerRes.rows[0].id;
 
+    const parseNumOrNull = (v) => {
+      if (v === undefined || v === null || v === '') return null;
+      const n = parseFloat(v);
+      return isNaN(n) ? null : n;
+    };
+
     await db.query(`
       UPDATE job_seekers
       SET first_name = COALESCE($1, first_name),
@@ -102,9 +108,9 @@ async function updateProfile(req, res) {
       headline,
       bio,
       location,
-      experienceYears !== undefined ? parseFloat(experienceYears) : null,
-      currentSalary !== undefined ? parseFloat(currentSalary) : null,
-      expectedSalary !== undefined ? parseFloat(expectedSalary) : null,
+      parseNumOrNull(experienceYears),
+      parseNumOrNull(currentSalary),
+      parseNumOrNull(expectedSalary),
       githubUrl,
       linkedinUrl,
       portfolioUrl,
@@ -158,6 +164,12 @@ async function addSkill(req, res) {
       skillId = newSkill.rows[0]?.id || newSkill.lastID;
     }
 
+    const validProficiencies = ['Beginner', 'Intermediate', 'Advanced', 'Expert'];
+    const resolvedProficiency = proficiencyLevel || 'Intermediate';
+    if (!validProficiencies.includes(resolvedProficiency)) {
+      return res.status(400).json({ success: false, message: `Invalid proficiency level. Must be one of: ${validProficiencies.join(', ')}` });
+    }
+
     // Link to user
     await db.query(`
       INSERT INTO user_skills (job_seeker_id, skill_id, proficiency_level, years_of_experience)
@@ -165,7 +177,7 @@ async function addSkill(req, res) {
       ON CONFLICT(job_seeker_id, skill_id) DO UPDATE 
       SET proficiency_level = EXCLUDED.proficiency_level,
           years_of_experience = EXCLUDED.years_of_experience
-    `, [seekerId, skillId, proficiencyLevel || 'Intermediate', parseFloat(yearsOfExperience || 1)]);
+    `, [seekerId, skillId, resolvedProficiency, parseFloat(yearsOfExperience || 1)]);
 
     return res.json({ success: true, message: 'Skill added successfully!' });
   } catch (error) {
@@ -244,7 +256,7 @@ async function addExperience(req, res) {
       location || '',
       startDate || '',
       endDate || '',
-      isCurrent ? 1 : 0,
+      db.toDbBool(isCurrent),
       description || '',
     ]);
 

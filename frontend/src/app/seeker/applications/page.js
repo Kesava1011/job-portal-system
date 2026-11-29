@@ -33,25 +33,25 @@ export default function SeekerApplicationsPage() {
   const [filterStatus, setFilterStatus] = useState('All');
   const [alert, setAlert] = useState(null);
 
-  const fetchApplications = async () => {
-    setLoading(true);
-    try {
-      const res = await applicationService.getSeekerApplications({ status: filterStatus });
-      if (res.success) {
-        setApplications(res.applications || []);
-      }
-    } catch (err) {
-      console.error(err);
-      setAlert({ type: 'error', message: 'Failed to retrieve applications.' });
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    if (user && isSeeker) {
-      fetchApplications();
-    }
+    if (!user || !isSeeker) return;
+    let isMounted = true;
+    applicationService.getSeekerApplications({ status: filterStatus })
+      .then((res) => {
+        if (isMounted && res.success) {
+          setApplications(res.applications || []);
+        }
+      })
+      .catch((err) => {
+        console.error(err);
+        if (isMounted) setAlert({ type: 'error', message: 'Failed to retrieve applications.' });
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => {
+      isMounted = false;
+    };
   }, [user, isSeeker, filterStatus]);
 
   const handleWithdraw = async (appId) => {

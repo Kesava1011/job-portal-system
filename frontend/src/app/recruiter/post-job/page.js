@@ -63,6 +63,11 @@ export default function PostJobPage() {
       return;
     }
 
+    if (formData.minSalary && formData.maxSalary && parseFloat(formData.minSalary) > parseFloat(formData.maxSalary)) {
+      setAlert({ type: 'warning', message: 'Minimum salary cannot be greater than maximum salary.' });
+      return;
+    }
+
     setLoading(true);
     setAlert(null);
 

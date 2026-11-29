@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Building2,
   MapPin,
@@ -18,15 +19,18 @@ import applicationService from '../services/applicationService';
 import { useAuth } from '../hooks/useAuth';
 
 export default function JobCard({ job, onApplyClick, onSaveToggle }) {
+  const router = useRouter();
   const { user, isSeeker, isRecruiter } = useAuth();
-  const [isSaved, setIsSaved] = useState(job.isSaved || false);
+  const [savedOverride, setSavedOverride] = useState(null);
   const [saving, setSaving] = useState(false);
+
+  const isSaved = savedOverride !== null ? savedOverride : Boolean(job.isSaved);
 
   const handleSave = async (e) => {
     e.preventDefault();
     e.stopPropagation();
     if (!user || !isSeeker) {
-      window.location.href = '/login';
+      router.push('/login');
       return;
     }
 
@@ -34,7 +38,7 @@ export default function JobCard({ job, onApplyClick, onSaveToggle }) {
       setSaving(true);
       const res = await applicationService.toggleSaveJob(job.id);
       if (res.success) {
-        setIsSaved(res.isSaved);
+        setSavedOverride(res.isSaved);
         if (onSaveToggle) onSaveToggle(job.id, res.isSaved);
       }
     } catch (err) {

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams, useRouter } from 'next/navigation';
 import {
   Search,
   MapPin,
@@ -24,6 +24,7 @@ import { JOB_TYPES } from '../../types';
 
 function JobsContent() {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const { user, isSeeker, isRecruiter } = useAuth();
 
   // Filter states
@@ -48,41 +49,41 @@ function JobsContent() {
   const [alert, setAlert] = useState(null);
   const [modalAlert, setModalAlert] = useState(null);
 
-  // Fetch jobs
-  const fetchJobs = async () => {
-    setLoading(true);
-    try {
-      const res = await jobService.getJobs({
-        keyword,
-        location,
-        jobType,
-        experience,
-        minSalary,
-        skill,
-        sort,
-        page,
-        limit: 8,
-      });
-      if (res.success) {
-        setJobs(res.jobs || []);
-        setPagination(res.pagination || { total: 0, totalPages: 1 });
-      }
-    } catch (err) {
-      console.error(err);
-      setAlert({ type: 'error', message: 'Failed to load jobs.' });
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    fetchJobs();
+    let isMounted = true;
+    jobService.getJobs({
+      keyword,
+      location,
+      jobType,
+      experience,
+      minSalary,
+      skill,
+      sort,
+      page,
+      limit: 8,
+    })
+      .then((res) => {
+        if (isMounted && res.success) {
+          setJobs(res.jobs || []);
+          setPagination(res.pagination || { total: 0, totalPages: 1 });
+        }
+      })
+      .catch((err) => {
+        console.error(err);
+        if (isMounted) setAlert({ type: 'error', message: 'Failed to load jobs.' });
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => {
+      isMounted = false;
+    };
   }, [keyword, location, jobType, experience, minSalary, skill, sort, page]);
 
   // Open apply modal
   const handleOpenApplyModal = (job) => {
     if (!user) {
-      window.location.href = '/login';
+      router.push('/login');
       return;
     }
     if (isRecruiter) {

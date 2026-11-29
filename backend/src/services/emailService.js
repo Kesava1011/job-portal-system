@@ -8,6 +8,16 @@
 const nodemailer = require('nodemailer');
 const config = require('../config/config');
 
+function escapeHtml(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 // In-memory log of sent emails for auditing and automated testing verification
 const sentEmailLogs = [];
 const MAX_LOGS = 100;
@@ -110,9 +120,13 @@ async function sendApplicationSubmittedEmail({ to, candidateName, jobTitle, comp
   const name = candidateName || 'Candidate';
   const company = companyName || 'the hiring company';
   const title = jobTitle || 'Position';
+  const safeName = escapeHtml(name);
+  const safeCompany = escapeHtml(company);
+  const safeTitle = escapeHtml(title);
   const subject = `Application Submitted: ${title} at ${company}`;
 
   const nextStepInfo = `Your application has been successfully submitted to ${company}. The recruitment team will review your qualifications and contact you regarding the next steps.`;
+  const safeNextStepInfo = escapeHtml(nextStepInfo);
 
   const html = `
     <!DOCTYPE html>
@@ -143,17 +157,17 @@ async function sendApplicationSubmittedEmail({ to, candidateName, jobTitle, comp
           <div class="badge">Status: Applied</div>
         </div>
         <div class="content">
-          <div class="greeting">Hello ${name},</div>
-          <p>Thank you for submitting your job application through the Job Portal. We have notified the hiring team at <strong>${company}</strong>.</p>
+          <div class="greeting">Hello ${safeName},</div>
+          <p>Thank you for submitting your job application through the Job Portal. We have notified the hiring team at <strong>${safeCompany}</strong>.</p>
           
           <div class="card">
             <div class="card-row">
               <span class="label">Job Title:</span>
-              <span class="value">${title}</span>
+              <span class="value">${safeTitle}</span>
             </div>
             <div class="card-row">
               <span class="label">Company Name:</span>
-              <span class="value">${company}</span>
+              <span class="value">${safeCompany}</span>
             </div>
             <div class="card-row">
               <span class="label">Current Status:</span>
@@ -162,12 +176,12 @@ async function sendApplicationSubmittedEmail({ to, candidateName, jobTitle, comp
             ${applicationId ? `
             <div class="card-row">
               <span class="label">Application Reference:</span>
-              <span class="value">#${applicationId}</span>
+              <span class="value">#${escapeHtml(applicationId)}</span>
             </div>` : ''}
           </div>
 
           <div class="next-steps">
-            <strong>Next Steps:</strong> ${nextStepInfo}
+            <strong>Next Steps:</strong> ${safeNextStepInfo}
           </div>
 
           <p style="font-size: 14px; color: #64748b; margin-top: 24px;">You can view the progress of your application anytime by visiting your Candidate Portal.</p>
@@ -198,6 +212,11 @@ async function sendApplicationStatusUpdateEmail({ to, candidateName, jobTitle, c
   const company = companyName || 'the hiring company';
   const title = jobTitle || 'Position';
   const cleanStatus = status || 'Updated';
+  const safeName = escapeHtml(name);
+  const safeCompany = escapeHtml(company);
+  const safeTitle = escapeHtml(title);
+  const safeStatus = escapeHtml(cleanStatus);
+  const safeNotes = notes ? escapeHtml(notes) : '';
 
   // Customized status-specific styling and next-steps guidance
   const statusDetails = {
@@ -282,39 +301,39 @@ async function sendApplicationStatusUpdateEmail({ to, candidateName, jobTitle, c
       <div class="container">
         <div class="header">
           <h1>Application Status Update</h1>
-          <div class="badge">Status: ${cleanStatus}</div>
+          <div class="badge">Status: ${safeStatus}</div>
         </div>
         <div class="content">
-          <div class="greeting">Hello ${name},</div>
-          <p>${details.summary}</p>
+          <div class="greeting">Hello ${safeName},</div>
+          <p>${escapeHtml(details.summary)}</p>
           
           <div class="card">
             <div class="card-row">
               <span class="label">Job Title:</span>
-              <span class="value">${title}</span>
+              <span class="value">${safeTitle}</span>
             </div>
             <div class="card-row">
               <span class="label">Company Name:</span>
-              <span class="value">${company}</span>
+              <span class="value">${safeCompany}</span>
             </div>
             <div class="card-row">
               <span class="label">Current Application Status:</span>
-              <span class="value" style="color: ${details.badgeColor};">${cleanStatus}</span>
+              <span class="value" style="color: ${details.badgeColor};">${safeStatus}</span>
             </div>
             ${applicationId ? `
             <div class="card-row">
               <span class="label">Application Reference:</span>
-              <span class="value">#${applicationId}</span>
+              <span class="value">#${escapeHtml(applicationId)}</span>
             </div>` : ''}
           </div>
 
-          ${notes ? `
+          ${safeNotes ? `
           <div class="notes-box">
-            <strong>Recruiter Feedback:</strong> ${notes}
+            <strong>Recruiter Feedback:</strong> ${safeNotes}
           </div>` : ''}
 
           <div class="next-steps">
-            <strong>Next Steps:</strong> ${details.nextStep}
+            <strong>Next Steps:</strong> ${escapeHtml(details.nextStep)}
           </div>
 
           <p style="font-size: 14px; color: #64748b; margin-top: 24px;">To see full details or submit additional materials, please log into your Candidate Dashboard.</p>

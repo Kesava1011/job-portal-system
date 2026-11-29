@@ -283,11 +283,11 @@ async function seedData() {
 
   // 8. Job Skills
   await db.query(`INSERT INTO job_skills (job_id, skill_id, is_required) VALUES 
-    (1, 1, 1), (1, 3, 1), (1, 4, 1), (1, 5, 1), (1, 9, 0),
-    (2, 1, 1), (2, 2, 1), (2, 8, 1), (2, 7, 0),
-    (3, 3, 1), (3, 4, 1), (3, 5, 1), (3, 15, 1),
-    (4, 6, 1), (4, 11, 1), (4, 1, 0),
-    (5, 1, 1), (5, 3, 1), (5, 5, 1), (5, 7, 0)`);
+    (1, 1, TRUE), (1, 3, TRUE), (1, 4, TRUE), (1, 5, TRUE), (1, 9, FALSE),
+    (2, 1, TRUE), (2, 2, TRUE), (2, 8, TRUE), (2, 7, FALSE),
+    (3, 3, TRUE), (3, 4, TRUE), (3, 5, TRUE), (3, 15, TRUE),
+    (4, 6, TRUE), (4, 11, TRUE), (4, 1, FALSE),
+    (5, 1, TRUE), (5, 3, TRUE), (5, 5, TRUE), (5, 7, FALSE)`);
 
   // 9. Resumes
   const resumeJsonAlex = JSON.stringify({
@@ -301,8 +301,8 @@ async function seedData() {
     achievements: ['Published UI Design System on GitHub with 1k+ stars']
   });
   await db.query(`INSERT INTO resumes (id, job_seeker_id, title, file_url, resume_data, is_default) VALUES 
-    (1, 1, 'Alex_Johnson_FullStack_Resume.pdf', '/uploads/sample_resume_alex.pdf', $1, 1),
-    (2, 2, 'Jane_Smith_Frontend_Resume.pdf', '/uploads/sample_resume_jane.pdf', $2, 1)`, [resumeJsonAlex, resumeJsonJane]);
+    (1, 1, 'Alex_Johnson_FullStack_Resume.pdf', '/uploads/sample_resume_alex.pdf', $1, TRUE),
+    (2, 2, 'Jane_Smith_Frontend_Resume.pdf', '/uploads/sample_resume_jane.pdf', $2, TRUE)`, [resumeJsonAlex, resumeJsonJane]);
 
   // 10. Applications
   await db.query(`INSERT INTO applications (id, job_id, job_seeker_id, resume_id, cover_letter, status, notes) VALUES 
@@ -320,9 +320,9 @@ async function seedData() {
 
   // 13. Experience
   await db.query(`INSERT INTO experience (job_seeker_id, company_name, title, location, start_date, end_date, is_current, description) VALUES 
-    (1, 'TechCorp Solutions', 'Full-Stack Software Engineer', 'San Francisco, CA', '2021-08', 'Present', 1, 'Architected and developed scalable RESTful microservices in Node.js and Express. Created responsive client dashboards using React and Next.js, reducing page load latency by 35%.'),
-    (1, 'CloudScale Labs', 'Junior Web Developer', 'Austin, TX', '2020-05', '2021-07', 0, 'Implemented database models and optimized PostgreSQL queries. Developed reusable frontend component libraries with Tailwind CSS.'),
-    (2, 'PixelCraft Media', 'Frontend Developer', 'Austin, TX', '2022-07', 'Present', 1, 'Designed and built modern web interfaces with React and Tailwind CSS. Collaborated with UI/UX team on user flow testing and WCAG accessibility standards.')`);
+    (1, 'TechCorp Solutions', 'Full-Stack Software Engineer', 'San Francisco, CA', '2021-08', 'Present', TRUE, 'Architected and developed scalable RESTful microservices in Node.js and Express. Created responsive client dashboards using React and Next.js, reducing page load latency by 35%.'),
+    (1, 'CloudScale Labs', 'Junior Web Developer', 'Austin, TX', '2020-05', '2021-07', FALSE, 'Implemented database models and optimized PostgreSQL queries. Developed reusable frontend component libraries with Tailwind CSS.'),
+    (2, 'PixelCraft Media', 'Frontend Developer', 'Austin, TX', '2022-07', 'Present', TRUE, 'Designed and built modern web interfaces with React and Tailwind CSS. Collaborated with UI/UX team on user flow testing and WCAG accessibility standards.')`);
 
   // 14. Projects
   await db.query(`INSERT INTO projects (job_seeker_id, title, description, tech_stack, live_url, repo_url) VALUES 
@@ -338,11 +338,24 @@ async function seedData() {
 
   // 16. Notifications
   await db.query(`INSERT INTO notifications (user_id, title, message, type, is_read, link) VALUES 
-    (4, 'Application Update', 'Your application for Senior Full-Stack Developer at Google is now Under Review.', 'status_change', 0, '/seeker/applications'),
-    (4, 'Interview Scheduled', 'Congratulations! Microsoft has scheduled your interview for Frontend React Engineer.', 'interview', 0, '/seeker/applications'),
-    (5, 'Application Shortlisted', 'Great news! Your application for Frontend React Engineer at Microsoft has been shortlisted.', 'shortlisted', 0, '/seeker/applications'),
-    (2, 'New Applicant', 'Alex Johnson applied for Senior Full-Stack Developer.', 'new_applicant', 0, '/recruiter/applicants'),
-    (3, 'New Applicant', 'Jane Smith applied for Frontend React Engineer.', 'new_applicant', 1, '/recruiter/applicants')`);
+    (4, 'Application Update', 'Your application for Senior Full-Stack Developer at Google is now Under Review.', 'status_change', FALSE, '/seeker/applications'),
+    (4, 'Interview Scheduled', 'Congratulations! Microsoft has scheduled your interview for Frontend React Engineer.', 'interview', FALSE, '/seeker/applications'),
+    (5, 'Application Shortlisted', 'Great news! Your application for Frontend React Engineer at Microsoft has been shortlisted.', 'shortlisted', FALSE, '/seeker/applications'),
+    (2, 'New Applicant', 'Alex Johnson applied for Senior Full-Stack Developer.', 'new_applicant', FALSE, '/recruiter/applicants'),
+    (3, 'New Applicant', 'Jane Smith applied for Frontend React Engineer.', 'new_applicant', TRUE, '/recruiter/applicants')`);
+
+  // Sync PostgreSQL SERIAL sequences after explicit-ID seed inserts
+  if (db.getDriver() === 'pg') {
+    const tablesWithExplicitIds = [
+      'users', 'companies', 'recruiters', 'job_seekers', 'skills', 'jobs', 'resumes', 'applications'
+    ];
+    for (const tbl of tablesWithExplicitIds) {
+      await db.query(
+        `SELECT setval(pg_get_serial_sequence($1, 'id'), COALESCE((SELECT MAX(id) FROM ${tbl}), 1), true)`,
+        [tbl]
+      );
+    }
+  }
 
   console.log('✅ [Database] Seed data successfully populated!');
 }

@@ -46,9 +46,11 @@ function ApplicantsContent() {
   const [downloadingId, setDownloadingId] = useState(null);
   const [viewerModalApp, setViewerModalApp] = useState(null);
 
-  // Filters
-  const [selectedJobId, setSelectedJobId] = useState(searchParams.get('jobId') || '');
-  const [selectedStatus, setSelectedStatus] = useState(searchParams.get('status') || 'All');
+  // Filters (derived initially from URL params, updated via UI controls)
+  const urlJobId = searchParams.get('jobId') || '';
+  const urlStatus = searchParams.get('status') || 'All';
+  const [selectedJobId, setSelectedJobId] = useState(urlJobId);
+  const [selectedStatus, setSelectedStatus] = useState(urlStatus);
   const [search, setSearch] = useState('');
 
   // Status Change Modal
@@ -56,18 +58,6 @@ function ApplicantsContent() {
   const [newStatus, setNewStatus] = useState('');
   const [statusNotes, setStatusNotes] = useState('');
   const [updatingStatus, setUpdatingStatus] = useState(false);
-
-  // Sync state when URL params change
-  useEffect(() => {
-    const urlJobId = searchParams.get('jobId');
-    if (urlJobId !== null && urlJobId !== selectedJobId) {
-      setSelectedJobId(urlJobId);
-    }
-    const urlStatus = searchParams.get('status');
-    if (urlStatus !== null && urlStatus !== selectedStatus) {
-      setSelectedStatus(urlStatus);
-    }
-  }, [searchParams]);
 
   // Fetch recruiter's jobs for filter dropdown
   useEffect(() => {
@@ -83,7 +73,6 @@ function ApplicantsContent() {
   }, [user, isRecruiter]);
 
   const fetchApplicants = async () => {
-    setLoading(true);
     try {
       const res = await applicationService.getRecruiterApplicants({
         jobId: selectedJobId || undefined,
@@ -102,9 +91,28 @@ function ApplicantsContent() {
   };
 
   useEffect(() => {
-    if (user && (isRecruiter || isAdmin)) {
-      fetchApplicants();
-    }
+    if (!user || (!isRecruiter && !isAdmin)) return;
+    let isMounted = true;
+    applicationService.getRecruiterApplicants({
+      jobId: selectedJobId || undefined,
+      status: selectedStatus,
+      search,
+    })
+      .then((res) => {
+        if (isMounted && res.success) {
+          setApplicants(res.applicants || []);
+        }
+      })
+      .catch((err) => {
+        console.error(err);
+        if (isMounted) setAlert({ type: 'error', message: 'Failed to retrieve applicants.' });
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => {
+      isMounted = false;
+    };
   }, [user, isRecruiter, isAdmin, selectedJobId, selectedStatus, search]);
 
   const handleOpenStatusModal = (app) => {
@@ -192,7 +200,7 @@ function ApplicantsContent() {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
       <div className="flex flex-col lg:flex-row gap-8">
-        <Sidebar role="recruiter" />
+        <Sidebar role={isAdmin ? 'admin' : 'recruiter'} />
 
         <main className="flex-1 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

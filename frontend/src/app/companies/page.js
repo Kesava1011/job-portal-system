@@ -35,13 +35,16 @@ function CompaniesContent() {
   const [industry, setIndustry] = useState(searchParams.get('industry') || 'All');
   const [location, setLocation] = useState(searchParams.get('location') || '');
 
-  const fetchCompanies = async () => {
+  const fetchCompanies = async (overrides = {}) => {
     setLoading(true);
     try {
+      const qSearch = overrides.search !== undefined ? overrides.search : search;
+      const qIndustry = overrides.industry !== undefined ? overrides.industry : industry;
+      const qLocation = overrides.location !== undefined ? overrides.location : location;
       const res = await companyService.getCompanies({
-        search,
-        industry: industry !== 'All' ? industry : undefined,
-        location,
+        search: qSearch,
+        industry: qIndustry !== 'All' ? qIndustry : undefined,
+        location: qLocation,
       });
 
       if (res.success) {
@@ -61,7 +64,34 @@ function CompaniesContent() {
   };
 
   useEffect(() => {
-    fetchCompanies();
+    let isMounted = true;
+    companyService.getCompanies({
+      search,
+      industry: industry !== 'All' ? industry : undefined,
+      location,
+    })
+      .then((res) => {
+        if (!isMounted) return;
+        if (res.success) {
+          setCompanies(res.companies || []);
+          if (res.industries && res.industries.length > 0) {
+            setIndustries(res.industries);
+          }
+        } else {
+          setAlert({ type: 'error', message: res.message || 'Failed to fetch companies.' });
+        }
+      })
+      .catch((err) => {
+        console.error(err);
+        if (isMounted) setAlert({ type: 'error', message: 'Unable to connect to company directory service.' });
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => {
+      isMounted = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [industry]);
 
   const handleSearchSubmit = (e) => {

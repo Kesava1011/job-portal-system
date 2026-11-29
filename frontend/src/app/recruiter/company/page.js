@@ -37,22 +37,26 @@ export default function RecruiterCompanyPage() {
     foundedYear: '',
   });
 
+  const applyCompanyRes = (res) => {
+    if (res.success && res.company) {
+      setCompany(res.company);
+      setFormData({
+        name: res.company.name || '',
+        logoUrl: res.company.logo_url || '',
+        website: res.company.website || '',
+        industry: res.company.industry || '',
+        companySize: res.company.company_size || '',
+        location: res.company.location || '',
+        description: res.company.description || '',
+        foundedYear: res.company.founded_year || '',
+      });
+    }
+  };
+
   const fetchCompany = async () => {
     try {
       const res = await userService.getMyCompany();
-      if (res.success && res.company) {
-        setCompany(res.company);
-        setFormData({
-          name: res.company.name || '',
-          logoUrl: res.company.logo_url || '',
-          website: res.company.website || '',
-          industry: res.company.industry || '',
-          companySize: res.company.company_size || '',
-          location: res.company.location || '',
-          description: res.company.description || '',
-          foundedYear: res.company.founded_year || '',
-        });
-      }
+      applyCompanyRes(res);
     } catch (err) {
       console.error(err);
       setAlert({ type: 'warning', message: 'You have not linked a company profile yet. Fill the details below to create one.' });
@@ -62,9 +66,24 @@ export default function RecruiterCompanyPage() {
   };
 
   useEffect(() => {
-    if (user && isRecruiter) {
-      fetchCompany();
-    }
+    if (!user || !isRecruiter) return;
+    let isMounted = true;
+    userService.getMyCompany()
+      .then((res) => {
+        if (isMounted) applyCompanyRes(res);
+      })
+      .catch((err) => {
+        console.error(err);
+        if (isMounted) {
+          setAlert({ type: 'warning', message: 'You have not linked a company profile yet. Fill the details below to create one.' });
+        }
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => {
+      isMounted = false;
+    };
   }, [user, isRecruiter]);
 
   const handleSubmit = async (e) => {

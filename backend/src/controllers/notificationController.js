@@ -10,7 +10,7 @@ async function getNotifications(req, res) {
     );
 
     const unreadCountRes = await db.query(
-      'SELECT COUNT(*) as count FROM notifications WHERE user_id = $1 AND is_read = 0',
+      'SELECT COUNT(*) as count FROM notifications WHERE user_id = $1 AND is_read = FALSE',
       [userId]
     );
 
@@ -37,7 +37,7 @@ async function markAsRead(req, res) {
       return res.status(403).json({ success: false, message: 'Forbidden: You can only update your own notifications.' });
     }
 
-    await db.query('UPDATE notifications SET is_read = 1 WHERE id = $1 AND user_id = $2', [id, req.user.id]);
+    await db.query('UPDATE notifications SET is_read = TRUE WHERE id = $1 AND user_id = $2', [id, req.user.id]);
     return res.json({ success: true, message: 'Notification marked as read.' });
   } catch (error) {
     console.error('markAsRead error:', error);
@@ -48,7 +48,7 @@ async function markAsRead(req, res) {
 // Mark all as read
 async function markAllAsRead(req, res) {
   try {
-    await db.query('UPDATE notifications SET is_read = 1 WHERE user_id = $1', [req.user.id]);
+    await db.query('UPDATE notifications SET is_read = TRUE WHERE user_id = $1', [req.user.id]);
     return res.json({ success: true, message: 'All notifications marked as read.' });
   } catch (error) {
     console.error('markAllAsRead error:', error);

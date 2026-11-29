@@ -32,18 +32,19 @@ export default function ApplyJobModal({ isOpen, onClose, job, onSuccess }) {
   const MAX_FILE_SIZE = 10 * 1024 * 1024;
   const ALLOWED_EXTS = ['.pdf', '.doc', '.docx'];
 
+  const handleClose = () => {
+    setAlert(null);
+    setUploadedFile(null);
+    setCoverLetter('');
+    setSubmitting(false);
+    onClose();
+  };
+
   useEffect(() => {
-    if (!isOpen) {
-      setAlert(null);
-      setUploadedFile(null);
-      setCoverLetter('');
-      setSubmitting(false);
-      return;
-    }
+    if (!isOpen) return;
 
     let isMounted = true;
     async function fetchUserResumes() {
-      setLoadingResumes(true);
       try {
         const res = await userService.getResumes();
         if (!isMounted) return;
@@ -172,7 +173,7 @@ export default function ApplyJobModal({ isOpen, onClose, job, onSuccess }) {
           onSuccess(res);
         }
         setTimeout(() => {
-          onClose();
+          handleClose();
         }, 1200);
       } else {
         setAlert({ type: 'error', message: res.message || 'Failed to submit application.' });
@@ -191,7 +192,7 @@ export default function ApplyJobModal({ isOpen, onClose, job, onSuccess }) {
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={handleClose}
       title={`Apply for ${job?.title || 'Position'}`}
       maxWidth="max-w-xl"
     >
@@ -382,7 +383,7 @@ export default function ApplyJobModal({ isOpen, onClose, job, onSuccess }) {
         <div className="pt-2 flex justify-end gap-3">
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             disabled={submitting}
             className="px-4 py-2 border border-slate-200 text-slate-600 hover:bg-slate-50 rounded-xl text-xs font-semibold"
           >

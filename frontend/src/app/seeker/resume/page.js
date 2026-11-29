@@ -55,9 +55,24 @@ export default function SeekerResumePage() {
   };
 
   useEffect(() => {
-    if (user && isSeeker) {
-      fetchResumes();
-    }
+    if (!user || !isSeeker) return;
+    let isMounted = true;
+    userService.getResumes()
+      .then((res) => {
+        if (isMounted && res.success) {
+          setResumes(res.resumes || []);
+        }
+      })
+      .catch((err) => {
+        console.error(err);
+        if (isMounted) setAlert({ type: 'error', message: 'Failed to retrieve resumes.' });
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => {
+      isMounted = false;
+    };
   }, [user, isSeeker]);
 
   const handleUploadSubmit = async (e) => {

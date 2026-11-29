@@ -46,7 +46,7 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [alert, setAlert] = useState(null);
 
-  const fetchStats = () => {
+  const fetchStats = React.useCallback(() => {
     setLoading(true);
     setAlert(null);
     adminService.getStats()
@@ -62,12 +62,32 @@ export default function AdminDashboard() {
         setAlert({ type: 'error', message: 'Failed to retrieve system statistics. Please verify backend connection.' });
       })
       .finally(() => setLoading(false));
-  };
+  }, []);
 
   useEffect(() => {
-    if (user && isAdmin) {
-      fetchStats();
-    }
+    if (!user || !isAdmin) return;
+    let isMounted = true;
+    adminService.getStats()
+      .then((res) => {
+        if (!isMounted) return;
+        if (res.success) {
+          setStatsData(res);
+        } else {
+          setAlert({ type: 'error', message: res.message || 'Failed to retrieve system statistics.' });
+        }
+      })
+      .catch((err) => {
+        console.error(err);
+        if (isMounted) {
+          setAlert({ type: 'error', message: 'Failed to retrieve system statistics. Please verify backend connection.' });
+        }
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => {
+      isMounted = false;
+    };
   }, [user, isAdmin]);
 
   if (authLoading || !user || !isAdmin || loading) {

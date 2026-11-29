@@ -27,25 +27,25 @@ export default function AdminRecruitersPage() {
   const [alert, setAlert] = useState(null);
   const [search, setSearch] = useState('');
 
-  const fetchRecruiters = async () => {
-    setLoading(true);
-    try {
-      const res = await adminService.getUsers({ role: 'recruiter', search });
-      if (res.success) {
-        setRecruiters(res.users || []);
-      }
-    } catch (err) {
-      console.error(err);
-      setAlert({ type: 'error', message: 'Failed to retrieve recruiters list.' });
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    if (user && isAdmin) {
-      fetchRecruiters();
-    }
+    if (!user || !isAdmin) return;
+    let isMounted = true;
+    adminService.getUsers({ role: 'recruiter', search })
+      .then((res) => {
+        if (isMounted && res.success) {
+          setRecruiters(res.users || []);
+        }
+      })
+      .catch((err) => {
+        console.error(err);
+        if (isMounted) setAlert({ type: 'error', message: 'Failed to retrieve recruiters list.' });
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => {
+      isMounted = false;
+    };
   }, [user, isAdmin, search]);
 
   if (authLoading || !user || !isAdmin) {

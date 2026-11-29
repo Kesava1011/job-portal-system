@@ -63,6 +63,10 @@ export default function LoginPage() {
     }
   };
 
+  // Show one-click demo access only in development or when explicitly enabled
+  const showDemoAccess =
+    process.env.NODE_ENV !== 'production' || process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN === 'true';
+
   // One-click demo credentials autofill
   const handleQuickFill = (demoEmail, demoPassword) => {
     setEmail(demoEmail);
@@ -88,6 +92,7 @@ export default function LoginPage() {
         </div>
 
         {/* Quick Demo Credentials Panel */}
+        {showDemoAccess && (
         <div className="p-4 bg-gradient-to-br from-blue-50 to-indigo-50 border border-blue-200/80 rounded-2xl shadow-sm">
           <div className="flex items-center gap-1.5 text-xs font-bold text-blue-900 mb-2">
             <Sparkles className="w-3.5 h-3.5 text-blue-600" />
@@ -137,6 +142,7 @@ export default function LoginPage() {
             </button>
           </div>
         </div>
+        )}
 
         {/* Main Login Form */}
         <div className="bg-white rounded-3xl border border-slate-200 p-8 shadow-sm">
@@ -165,7 +171,9 @@ export default function LoginPage() {
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label htmlFor="login-password" className="block text-xs font-bold text-slate-700">Password</label>
-                <span className="text-[11px] text-slate-400">Default: password123</span>
+                {showDemoAccess && (
+                  <span className="text-[11px] text-slate-400">Default: password123</span>
+                )}
               </div>
               <div className="relative">
                 <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />

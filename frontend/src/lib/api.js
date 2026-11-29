@@ -37,6 +37,9 @@ async function request(endpoint, options = {}) {
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
+      if (response.status === 401 && typeof window !== 'undefined' && !endpoint.includes('/auth/login')) {
+        localStorage.removeItem('token');
+      }
       const errorMsg = data?.message || `Request failed with status ${response.status}`;
       const error = new Error(errorMsg);
       error.status = response.status;

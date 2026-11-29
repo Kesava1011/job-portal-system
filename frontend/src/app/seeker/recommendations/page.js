@@ -36,24 +36,25 @@ export default function SeekerRecommendationsPage() {
   const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
   const [modalAlert, setModalAlert] = useState(null);
 
-  const fetchRecommendations = async () => {
-    try {
-      const res = await userService.getRecommendations(15);
-      if (res.success) {
-        setRecommendations(res.recommendations || []);
-      }
-    } catch (err) {
-      console.error(err);
-      setAlert({ type: 'error', message: 'Failed to load recommendations.' });
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    if (user && isSeeker) {
-      fetchRecommendations();
-    }
+    if (!user || !isSeeker) return;
+    let isMounted = true;
+    userService.getRecommendations(15)
+      .then((res) => {
+        if (isMounted && res.success) {
+          setRecommendations(res.recommendations || []);
+        }
+      })
+      .catch((err) => {
+        console.error(err);
+        if (isMounted) setAlert({ type: 'error', message: 'Failed to load recommendations.' });
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => {
+      isMounted = false;
+    };
   }, [user, isSeeker]);
 
   const handleOpenApplyModal = (job) => {

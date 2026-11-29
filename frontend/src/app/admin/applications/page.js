@@ -33,28 +33,28 @@ export default function AdminApplicationsPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
 
-  const fetchApplications = async () => {
-    setLoading(true);
-    try {
-      const res = await adminService.getApplications({
-        status: statusFilter !== 'All' ? statusFilter : undefined,
-        search: search.trim() || undefined,
-      });
-      if (res.success) {
-        setApplications(res.applications || []);
-      }
-    } catch (err) {
-      console.error(err);
-      setAlert({ type: 'error', message: 'Failed to retrieve applications.' });
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    if (user && isAdmin) {
-      fetchApplications();
-    }
+    if (!user || !isAdmin) return;
+    let isMounted = true;
+    adminService.getApplications({
+      status: statusFilter !== 'All' ? statusFilter : undefined,
+      search: search.trim() || undefined,
+    })
+      .then((res) => {
+        if (isMounted && res.success) {
+          setApplications(res.applications || []);
+        }
+      })
+      .catch((err) => {
+        console.error(err);
+        if (isMounted) setAlert({ type: 'error', message: 'Failed to retrieve applications.' });
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => {
+      isMounted = false;
+    };
   }, [user, isAdmin, statusFilter, search]);
 
   if (authLoading || !user || !isAdmin) {

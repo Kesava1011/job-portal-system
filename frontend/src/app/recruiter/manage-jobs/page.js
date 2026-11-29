@@ -32,34 +32,39 @@ export default function ManageJobsPage() {
   const [loading, setLoading] = useState(true);
   const [alert, setAlert] = useState(null);
 
-  const fetchJobs = async () => {
-    try {
-      const res = await jobService.getRecruiterJobs();
-      if (res.success) {
-        setJobs(res.jobs || []);
-      }
-    } catch (err) {
-      console.error(err);
-      setAlert({ type: 'error', message: 'Failed to load your job postings.' });
-    } finally {
-      setLoading(false);
-    }
-  };
+  useEffect(() => {
+    if (!user || !isRecruiter) return;
+    let isMounted = true;
+    jobService.getRecruiterJobs()
+      .then((res) => {
+        if (isMounted && res.success) {
+          setJobs(res.jobs || []);
+        }
+      })
+      .catch((err) => {
+        console.error(err);
+        if (isMounted) setAlert({ type: 'error', message: 'Failed to load your job postings.' });
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [user, isRecruiter]);
 
   useEffect(() => {
-    if (user && isRecruiter) {
-      fetchJobs();
-    }
     if (typeof window !== 'undefined') {
       const savedAlert = sessionStorage.getItem('manage_jobs_alert');
       if (savedAlert) {
         try {
-          setAlert(JSON.parse(savedAlert));
+          const parsed = JSON.parse(savedAlert);
           sessionStorage.removeItem('manage_jobs_alert');
+          Promise.resolve().then(() => setAlert(parsed));
         } catch (e) {}
       }
     }
-  }, [user, isRecruiter]);
+  }, []);
 
   const handleDelete = async (jobId) => {
     if (!confirm('Are you sure you want to permanently delete this job posting? All related candidate applications will also be removed.')) return;

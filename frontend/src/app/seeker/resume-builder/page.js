@@ -149,22 +149,32 @@ export default function ResumeBuilderPage() {
     }
   }, [activeTab, contentScore, personalInfo, careerObjective, skills, experience, internships, projects, education, certifications, achievements, languages, links]);
 
-  // Function to load resume builder data from backend
-  const loadResumeData = async () => {
-    try {
-      setLoading(true);
-      const res = await userService.getResumeBuilderData();
-      if (res.success) {
+  // Load existing profile details or saved resume on mount
+  useEffect(() => {
+    if (!authLoading && (!user || !isSeeker)) {
+      if (!user) {
+        router.replace('/login');
+      } else if (user.role === 'recruiter') {
+        router.replace('/recruiter/dashboard');
+      } else if (user.role === 'admin') {
+        router.replace('/admin/dashboard');
+      } else {
+        router.replace('/seeker/dashboard');
+      }
+      return;
+    }
+
+    if (!user || !isSeeker) return;
+
+    let isMounted = true;
+    userService.getResumeBuilderData()
+      .then((res) => {
+        if (!isMounted || !res.success) return;
         const { hasSavedResume, resumeId: savedId, title: savedTitle, resumeData, profile: p } = res;
 
-        if (savedId) {
-          setResumeId(savedId);
-        }
-        if (savedTitle) {
-          setTitle(savedTitle);
-        }
+        if (savedId) setResumeId(savedId);
+        if (savedTitle) setTitle(savedTitle);
 
-        // Relational profile fallbacks
         const profileExperience = p?.experience?.map((e) => ({
           title: e.title,
           company: e.company_name,
@@ -188,10 +198,9 @@ export default function ResumeBuilderPage() {
           url: pr.live_url || pr.repo_url || '',
         })) || [];
 
-        const profileSkills = p?.skills?.map((s) => s.name) || ['React', 'Next.js', 'Node.js', 'PostgreSQL', 'Tailwind CSS'];
+        const profileSkills = p?.skills?.map((s) => s.name) || [];
 
         if (hasSavedResume && resumeData) {
-          // Pre-populate fields from the candidate's saved resume builder data
           setPersonalInfo({
             fullName: resumeData.personalInfo?.fullName || `${p?.first_name || ''} ${p?.last_name || ''}`.trim() || '',
             email: resumeData.personalInfo?.email || user?.email || '',
@@ -200,76 +209,32 @@ export default function ResumeBuilderPage() {
             headline: resumeData.personalInfo?.headline || p?.headline || '',
           });
           setCareerObjective(resumeData.careerObjective || p?.bio || '');
-
-          // Skills
-          setSkills(
-            Array.isArray(resumeData.skills) && resumeData.skills.length > 0
-              ? resumeData.skills
-              : profileSkills
-          );
-
-          // Education (Section 6)
-          setEducation(
-            Array.isArray(resumeData.education) && resumeData.education.length > 0
-              ? resumeData.education
-              : profileEducation
-          );
-
-          // Experience (Section 5)
-          setExperience(
-            Array.isArray(resumeData.experience) && resumeData.experience.length > 0
-              ? resumeData.experience
-              : profileExperience
-          );
-
+          setSkills(Array.isArray(resumeData.skills) && resumeData.skills.length > 0 ? resumeData.skills : profileSkills);
+          setEducation(Array.isArray(resumeData.education) && resumeData.education.length > 0 ? resumeData.education : profileEducation);
+          setExperience(Array.isArray(resumeData.experience) && resumeData.experience.length > 0 ? resumeData.experience : profileExperience);
           setInternships(Array.isArray(resumeData.internships) ? resumeData.internships : []);
-
-          // Projects (Section 7)
-          setProjects(
-            Array.isArray(resumeData.projects) && resumeData.projects.length > 0
-              ? resumeData.projects
-              : profileProjects
-          );
-
+          setProjects(Array.isArray(resumeData.projects) && resumeData.projects.length > 0 ? resumeData.projects : profileProjects);
           setCertifications(
             Array.isArray(resumeData.certifications) && resumeData.certifications.length > 0
               ? resumeData.certifications
               : (p?.certifications?.map((c) => ({ name: c.name, issuer: c.issuing_organization, date: c.issue_date })) || [])
           );
-
-          setAchievements(
-            Array.isArray(resumeData.achievements) && resumeData.achievements.length > 0
-              ? resumeData.achievements
-              : [
-                'Winner of National Collegiate Hackathon 2024 (Top 1% of 400 teams)',
-                "Dean's List Academic Excellence Honor Graduate",
-              ]
-          );
-
-          setLanguages(
-            Array.isArray(resumeData.languages) && resumeData.languages.length > 0
-              ? resumeData.languages
-              : ['English (Fluent)', 'Spanish (Conversational)']
-          );
-
+          setAchievements(Array.isArray(resumeData.achievements) ? resumeData.achievements : []);
+          setLanguages(Array.isArray(resumeData.languages) ? resumeData.languages : []);
           setLinks({
             linkedin: resumeData.links?.linkedin || p?.linkedin_url || '',
             github: resumeData.links?.github || p?.github_url || '',
             portfolio: resumeData.links?.portfolio || p?.portfolio_url || '',
           });
         } else if (p) {
-          // Initial fallback from candidate profile
           setPersonalInfo({
-            fullName: `${p.first_name || ''} ${p.last_name || ''}`.trim() || 'Alex Johnson',
+            fullName: `${p.first_name || ''} ${p.last_name || ''}`.trim(),
             email: user?.email || '',
-            phone: p.phone || '+1 (555) 345-6789',
-            location: p.location || 'San Francisco, CA',
-            headline: p.headline || 'Full-Stack Software Engineer',
+            phone: p.phone || '',
+            location: p.location || '',
+            headline: p.headline || '',
           });
-          setCareerObjective(
-            p.bio ||
-            'Results-driven Software Engineer with proven expertise designing and delivering modern full-stack web applications.'
-          );
+          setCareerObjective(p.bio || '');
           setSkills(profileSkills);
           setEducation(profileEducation);
           setExperience(profileExperience);
@@ -281,44 +246,26 @@ export default function ResumeBuilderPage() {
               date: c.issue_date,
             })) || []
           );
-          setAchievements([
-            'Winner of National Collegiate Hackathon 2024 (Top 1% of 400 teams)',
-            "Dean's List Academic Excellence Honor Graduate",
-          ]);
-          setLanguages(['English (Fluent)', 'Spanish (Conversational)']);
+          setAchievements([]);
+          setLanguages([]);
           setLinks({
             linkedin: p.linkedin_url || '',
             github: p.github_url || '',
             portfolio: p.portfolio_url || '',
           });
         }
-      }
-    } catch (err) {
-      console.error('Failed to load resume details:', err);
-      setAlert({ type: 'error', message: 'Failed to load resume data from backend.' });
-    } finally {
-      setLoading(false);
-    }
-  };
+      })
+      .catch((err) => {
+        console.error('Failed to load resume details:', err);
+        if (isMounted) setAlert({ type: 'error', message: 'Failed to load resume data from backend.' });
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
 
-  // Load existing profile details or saved resume on mount
-  useEffect(() => {
-    if (!authLoading && (!user || !isSeeker)) {
-      if (!user) {
-        router.replace('/login');
-      } else if (user.role === 'recruiter') {
-        router.replace('/recruiter/dashboard');
-      } else if (user.role === 'admin') {
-        router.replace('/admin/dashboard');
-      } else {
-        router.replace('/seeker/dashboard');
-      }
-      return;
-    }
-
-    if (user && isSeeker) {
-      loadResumeData();
-    }
+    return () => {
+      isMounted = false;
+    };
   }, [user, isSeeker, authLoading, router]);
 
   // Save to PostgreSQL DB and re-fetch fresh data
@@ -952,7 +899,7 @@ export default function ResumeBuilderPage() {
               {/* Experience List */}
               <div className="space-y-3">
                 {experience.length === 0 && !showAddExp && (
-                  <p className="text-xs text-slate-400 italic py-2">No experience entries yet. Click "+ Add Experience" above to add one.</p>
+                  <p className="text-xs text-slate-400 italic py-2">No experience entries yet. Click &quot;+ Add Experience&quot; above to add one.</p>
                 )}
                 {experience.map((exp, i) =>
                   editingExpIndex === i ? (
@@ -1161,7 +1108,7 @@ export default function ResumeBuilderPage() {
               {/* Education List */}
               <div className="space-y-3">
                 {education.length === 0 && !showAddEdu && (
-                  <p className="text-xs text-slate-400 italic py-2">No education entries yet. Click "+ Add Education" above to add one.</p>
+                  <p className="text-xs text-slate-400 italic py-2">No education entries yet. Click &quot;+ Add Education&quot; above to add one.</p>
                 )}
                 {education.map((edu, i) =>
                   editingEduIndex === i ? (
@@ -1357,7 +1304,7 @@ export default function ResumeBuilderPage() {
               {/* Project List */}
               <div className="space-y-3">
                 {projects.length === 0 && !showAddProj && (
-                  <p className="text-xs text-slate-400 italic py-2">No projects yet. Click "+ Add Project" above to showcase technical work.</p>
+                  <p className="text-xs text-slate-400 italic py-2">No projects yet. Click &quot;+ Add Project&quot; above to showcase technical work.</p>
                 )}
                 {projects.map((pr, i) =>
                   editingProjIndex === i ? (

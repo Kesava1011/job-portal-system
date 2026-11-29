@@ -19,7 +19,7 @@ export function useRoleGuard(allowedRoles) {
   // Normalize allowed roles with a stable serialization key to avoid re-triggering on array literals
   const allowedKey = Array.isArray(allowedRoles) ? allowedRoles.join(',') : String(allowedRoles);
   const normalizedAllowedRoles = useMemo(() => {
-    const list = Array.isArray(allowedRoles) ? allowedRoles : [allowedRoles];
+    const list = allowedKey ? allowedKey.split(',') : [];
     return list.map((r) => (r === 'candidate' ? 'job_seeker' : r));
   }, [allowedKey]);
 

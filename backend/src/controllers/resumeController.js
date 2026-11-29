@@ -1,7 +1,9 @@
 const path = require('path');
 const fs = require('fs');
 const db = require('../config/db');
+const config = require('../config/config');
 const { getValidPdfBuffer } = require('../utils/pdfGenerator');
+const { UPLOADS_DIR, resolveSafeUploadPath, generateResumeText } = require('../utils/resumeUtils');
 
 // Get all resumes for current job seeker
 async function getMyResumes(req, res) {
@@ -53,7 +55,7 @@ async function uploadResume(req, res) {
 
     // Check if user has any default resume
     const existing = await db.query('SELECT id FROM resumes WHERE job_seeker_id = $1', [seekerId]);
-    const isDefault = existing.rows.length === 0 ? 1 : 0;
+    const isDefault = db.toDbBool(existing.rows.length === 0);
 
     const result = await db.query(`
       INSERT INTO resumes (job_seeker_id, title, file_url, is_default)
@@ -162,67 +164,38 @@ async function getResumeBuilderData(req, res) {
       }
     }
 
-    // Ensure empty or missing arrays hydrate from relational database defaults
+    // Hydrate missing arrays from relational database tables (preserving intentionally empty arrays)
     if (parsedResumeData) {
-      if (!Array.isArray(parsedResumeData.experience) || parsedResumeData.experience.length === 0) {
-        parsedResumeData.experience = relationalExperience.length > 0 ? relationalExperience : [
-          {
-            title: 'Full-Stack Software Engineer',
-            company: 'TechCorp Solutions',
-            location: 'San Francisco, CA',
-            dates: '2021-08 to Present',
-            description: 'Architected and developed scalable RESTful microservices in Node.js and Express. Created responsive client dashboards using React and Next.js, reducing page load latency by 35%.',
-          },
-          {
-            title: 'Junior Web Developer',
-            company: 'CloudScale Labs',
-            location: 'Austin, TX',
-            dates: '2020-05 to 2021-07',
-            description: 'Implemented database models and optimized PostgreSQL queries. Developed reusable frontend component libraries with Tailwind CSS.',
-          },
-        ];
+      if (!Array.isArray(parsedResumeData.experience)) {
+        parsedResumeData.experience = relationalExperience;
+      } else if (parsedResumeData.experience.length === 0 && relationalExperience.length > 0) {
+        parsedResumeData.experience = relationalExperience;
       }
-      if (!Array.isArray(parsedResumeData.education) || parsedResumeData.education.length === 0) {
-        parsedResumeData.education = relationalEducation.length > 0 ? relationalEducation : [
-          {
-            degree: 'Bachelor of Technology (B.Tech)',
-            institution: 'National Institute of Technology',
-            field: 'Computer Science & Engineering',
-            years: '2017 - 2021',
-            grade: '3.8 / 4.0 GPA',
-          },
-        ];
+      if (!Array.isArray(parsedResumeData.education)) {
+        parsedResumeData.education = relationalEducation;
+      } else if (parsedResumeData.education.length === 0 && relationalEducation.length > 0) {
+        parsedResumeData.education = relationalEducation;
       }
-      if (!Array.isArray(parsedResumeData.projects) || parsedResumeData.projects.length === 0) {
-        parsedResumeData.projects = relationalProjects.length > 0 ? relationalProjects : [
-          {
-            title: 'DevCollab - Realtime Developer Workspace',
-            tech: 'Next.js, Node.js, PostgreSQL, WebSockets',
-            description: 'A collaborative cloud workspace enabling developers to share code snippets, run database queries, and test REST endpoints in real-time.',
-            url: 'https://devcollab-demo.vercel.app',
-          },
-          {
-            title: 'AI Resume Matcher & Optimizer',
-            tech: 'Python, React, Express, Tailwind CSS',
-            description: 'An automated tool that analyzes resumes against job descriptions, calculates keyword similarity, and suggests targeted improvements.',
-            url: 'https://aimatcher-demo.vercel.app',
-          },
-        ];
+      if (!Array.isArray(parsedResumeData.projects)) {
+        parsedResumeData.projects = relationalProjects;
+      } else if (parsedResumeData.projects.length === 0 && relationalProjects.length > 0) {
+        parsedResumeData.projects = relationalProjects;
       }
-      if (!Array.isArray(parsedResumeData.skills) || parsedResumeData.skills.length === 0) {
-        parsedResumeData.skills = relationalSkills.length > 0 ? relationalSkills : ['React', 'Next.js', 'Node.js', 'Express.js', 'PostgreSQL', 'Tailwind CSS'];
+      if (!Array.isArray(parsedResumeData.skills)) {
+        parsedResumeData.skills = relationalSkills;
+      } else if (parsedResumeData.skills.length === 0 && relationalSkills.length > 0) {
+        parsedResumeData.skills = relationalSkills;
       }
-      if (!Array.isArray(parsedResumeData.certifications) || parsedResumeData.certifications.length === 0) {
+      if (!Array.isArray(parsedResumeData.certifications)) {
+        parsedResumeData.certifications = relationalCertifications;
+      } else if (parsedResumeData.certifications.length === 0 && relationalCertifications.length > 0) {
         parsedResumeData.certifications = relationalCertifications;
       }
-      if (!Array.isArray(parsedResumeData.achievements) || parsedResumeData.achievements.length === 0) {
-        parsedResumeData.achievements = [
-          'Winner of National Collegiate Hackathon 2024 (Top 1% of 400 teams)',
-          "Dean's List Academic Excellence Honor Graduate",
-        ];
+      if (!Array.isArray(parsedResumeData.achievements)) {
+        parsedResumeData.achievements = [];
       }
-      if (!Array.isArray(parsedResumeData.languages) || parsedResumeData.languages.length === 0) {
-        parsedResumeData.languages = ['English (Fluent)', 'Spanish (Conversational)'];
+      if (!Array.isArray(parsedResumeData.languages)) {
+        parsedResumeData.languages = [];
       }
     }
 
@@ -382,7 +355,7 @@ async function saveResumeBuilder(req, res) {
         'SELECT COUNT(*) as count FROM resumes WHERE job_seeker_id = $1',
         [seekerId]
       );
-      const isDefault = parseInt(resCount.rows[0]?.count || 0) === 0 ? 1 : 0;
+      const isDefault = db.toDbBool(parseInt(resCount.rows[0]?.count || 0) === 0);
 
       const insertRes = await db.query(`
         INSERT INTO resumes (job_seeker_id, title, resume_data, is_default)
@@ -398,7 +371,15 @@ async function saveResumeBuilder(req, res) {
       await db.query('DELETE FROM experience WHERE job_seeker_id = $1', [seekerId]);
       for (const exp of experience) {
         if (exp.title || exp.company) {
-          const isCurrent = exp.dates && exp.dates.toLowerCase().includes('present') ? 1 : 0;
+          const rawDates = (exp.dates || '').trim();
+          const isCurrent = rawDates.toLowerCase().includes('present');
+          let startDate = rawDates;
+          let endDate = isCurrent ? 'Present' : '';
+          const parts = rawDates.split(/\s+(?:to|-|–|—)\s+/i);
+          if (parts.length >= 2) {
+            startDate = parts[0].trim();
+            endDate = parts.slice(1).join(' - ').trim();
+          }
           await db.query(`
             INSERT INTO experience (job_seeker_id, company_name, title, location, start_date, end_date, is_current, description)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -407,9 +388,9 @@ async function saveResumeBuilder(req, res) {
             exp.company || '',
             exp.title || '',
             exp.location || '',
-            exp.dates || '',
-            exp.dates || '',
-            isCurrent,
+            startDate,
+            endDate,
+            db.toDbBool(isCurrent),
             exp.description || '',
           ]);
         }
@@ -449,6 +430,8 @@ async function saveResumeBuilder(req, res) {
       await db.query('DELETE FROM projects WHERE job_seeker_id = $1', [seekerId]);
       for (const pr of projects) {
         if (pr.title) {
+          const prUrl = (pr.url || '').trim();
+          const isRepo = /github\.com|gitlab\.com|bitbucket\.org/i.test(prUrl);
           await db.query(`
             INSERT INTO projects (job_seeker_id, title, description, tech_stack, live_url, repo_url)
             VALUES ($1, $2, $3, $4, $5, $6)
@@ -457,8 +440,8 @@ async function saveResumeBuilder(req, res) {
             pr.title,
             pr.description || '',
             pr.tech || '',
-            pr.url || '',
-            pr.url || '',
+            isRepo ? '' : prUrl,
+            isRepo ? prUrl : '',
           ]);
         }
       }
@@ -498,7 +481,8 @@ async function saveResumeBuilder(req, res) {
     });
   } catch (error) {
     console.error('saveResumeBuilder error:', error);
-    return res.status(500).json({ success: false, message: 'Failed to save resume builder data: ' + error.message });
+    const errMsg = config.nodeEnv === 'development' ? `Failed to save resume builder data: ${error.message}` : 'Failed to save resume builder data.';
+    return res.status(500).json({ success: false, message: errMsg });
   }
 }
 
@@ -588,8 +572,8 @@ async function setDefaultResume(req, res) {
     }
 
     // Reset other defaults
-    await db.query('UPDATE resumes SET is_default = 0 WHERE job_seeker_id = $1', [seekerId]);
-    await db.query('UPDATE resumes SET is_default = 1 WHERE id = $1 AND job_seeker_id = $2', [id, seekerId]);
+    await db.query('UPDATE resumes SET is_default = FALSE WHERE job_seeker_id = $1', [seekerId]);
+    await db.query('UPDATE resumes SET is_default = TRUE WHERE id = $1 AND job_seeker_id = $2', [id, seekerId]);
 
     return res.json({ success: true, message: 'Default resume set successfully.' });
   } catch (error) {
@@ -607,7 +591,7 @@ async function deleteResume(req, res) {
       return res.status(403).json({ success: false, message: 'Job seeker profile not found.' });
     }
 
-    const check = await db.query('SELECT id, job_seeker_id FROM resumes WHERE id = $1', [id]);
+    const check = await db.query('SELECT id, job_seeker_id, file_url FROM resumes WHERE id = $1', [id]);
     if (check.rows.length === 0) {
       return res.status(404).json({ success: false, message: 'Resume not found.' });
     }
@@ -615,109 +599,25 @@ async function deleteResume(req, res) {
       return res.status(403).json({ success: false, message: 'Forbidden: You can only delete your own resumes.' });
     }
 
+    const fileUrl = check.rows[0].file_url;
     await db.query('DELETE FROM resumes WHERE id = $1 AND job_seeker_id = $2', [id, seekerId]);
+
+    if (fileUrl && !fileUrl.includes('sample_resume_')) {
+      const filePath = resolveSafeUploadPath(fileUrl);
+      if (filePath && fs.existsSync(filePath)) {
+        try {
+          fs.unlinkSync(filePath);
+        } catch {
+          // Non-fatal cleanup error
+        }
+      }
+    }
+
     return res.json({ success: true, message: 'Resume deleted.' });
   } catch (error) {
     console.error('deleteResume error:', error);
     return res.status(500).json({ success: false, message: 'Failed to delete resume.' });
   }
-}
-
-function generateResumeText(resume, seeker = {}) {
-  let data = {};
-  if (resume.resume_data) {
-    try {
-      data = typeof resume.resume_data === 'string' ? JSON.parse(resume.resume_data) : resume.resume_data;
-    } catch {
-      data = {};
-    }
-  }
-
-  const p = data.personalInfo || {};
-  const name = p.fullName || `${seeker.first_name || ''} ${seeker.last_name || ''}`.trim() || resume.title || 'Candidate Resume';
-  const email = p.email || seeker.email || seeker.candidate_email || '';
-  const phone = p.phone || seeker.phone || '';
-  const loc = p.location || seeker.location || '';
-  const headline = p.headline || seeker.headline || '';
-  const obj = data.careerObjective || seeker.bio || '';
-  const skills = Array.isArray(data.skills) ? data.skills : [];
-  const exp = Array.isArray(data.experience) ? data.experience : [];
-  const edu = Array.isArray(data.education) ? data.education : [];
-  const proj = Array.isArray(data.projects) ? data.projects : [];
-  const certs = Array.isArray(data.certifications) ? data.certifications : [];
-  const ach = Array.isArray(data.achievements) ? data.achievements : [];
-  const langs = Array.isArray(data.languages) ? data.languages : [];
-
-  let content = `================================================================================\n`;
-  content += `CANDIDATE RESUME: ${name.toUpperCase()}\n`;
-  if (headline) content += `${headline}\n`;
-  const contactParts = [];
-  if (email) contactParts.push(`Email: ${email}`);
-  if (phone) contactParts.push(`Phone: ${phone}`);
-  if (loc) contactParts.push(`Location: ${loc}`);
-  if (contactParts.length > 0) content += `${contactParts.join(' | ')}\n`;
-  content += `================================================================================\n\n`;
-
-  if (obj) {
-    content += `PROFESSIONAL SUMMARY:\n--------------------\n${obj}\n\n`;
-  }
-
-  if (skills.length > 0) {
-    content += `KEY TECHNICAL SKILLS:\n---------------------\n${skills.join(', ')}\n\n`;
-  }
-
-  if (exp.length > 0) {
-    content += `PROFESSIONAL EXPERIENCE:\n------------------------\n`;
-    for (const item of exp) {
-      content += `• ${item.title || 'Position'} | ${item.company || 'Company'}${item.dates ? ` (${item.dates})` : ''}\n`;
-      if (item.location) content += `  Location: ${item.location}\n`;
-      if (item.description) content += `  Summary: ${item.description}\n`;
-      content += `\n`;
-    }
-  }
-
-  if (edu.length > 0) {
-    content += `EDUCATION:\n----------\n`;
-    for (const item of edu) {
-      content += `• ${item.degree || 'Degree'} - ${item.institution || 'Institution'}${item.years ? ` (${item.years})` : ''}\n`;
-      if (item.field) content += `  Field of Study: ${item.field}\n`;
-      if (item.grade) content += `  Grade/GPA: ${item.grade}\n`;
-      content += `\n`;
-    }
-  }
-
-  if (proj.length > 0) {
-    content += `KEY PROJECTS:\n-------------\n`;
-    for (const item of proj) {
-      content += `• ${item.title || 'Project'}\n`;
-      if (item.tech) content += `  Tech Stack: ${item.tech}\n`;
-      if (item.description) content += `  Description: ${item.description}\n`;
-      if (item.url) content += `  Link: ${item.url}\n`;
-      content += `\n`;
-    }
-  }
-
-  if (certs.length > 0) {
-    content += `CERTIFICATIONS:\n---------------\n`;
-    for (const item of certs) {
-      content += `• ${typeof item === 'string' ? item : `${item.name || ''}${item.issuer ? ` - ${item.issuer}` : ''}${item.date ? ` (${item.date})` : ''}`}\n`;
-    }
-    content += `\n`;
-  }
-
-  if (ach.length > 0) {
-    content += `HONORS & ACHIEVEMENTS:\n----------------------\n`;
-    for (const item of ach) {
-      content += `• ${item}\n`;
-    }
-    content += `\n`;
-  }
-
-  if (langs.length > 0) {
-    content += `LANGUAGES:\n----------\n${langs.join(', ')}\n\n`;
-  }
-
-  return content;
 }
 
 // Download resume file directly with auth and permission checks
@@ -766,29 +666,16 @@ async function downloadResumeFile(req, res) {
       return res.status(403).json({ success: false, message: 'Forbidden: Access denied.' });
     }
 
-    let fullPath = null;
-
-    if (resume.file_url) {
-      let cleanPath = resume.file_url;
-      if (cleanPath.includes('/uploads/')) {
-        cleanPath = cleanPath.split('/uploads/').pop();
-      } else if (cleanPath.includes('\\uploads\\')) {
-        cleanPath = cleanPath.split('\\uploads\\').pop();
-      } else {
-        cleanPath = cleanPath.replace(/^[/\\]+uploads[/\\]+/, '').replace(/^[/\\]+/, '');
-      }
-      fullPath = path.resolve(__dirname, '../../uploads', cleanPath);
-    }
+    let fullPath = resolveSafeUploadPath(resume.file_url);
 
     if (!fullPath || !fs.existsSync(fullPath)) {
       if (resume.resume_data) {
-        const uploadsDir = path.resolve(__dirname, '../../uploads');
-        if (!fs.existsSync(uploadsDir)) {
-          fs.mkdirSync(uploadsDir, { recursive: true });
+        if (!fs.existsSync(UPLOADS_DIR)) {
+          fs.mkdirSync(UPLOADS_DIR, { recursive: true });
         }
         const generatedText = generateResumeText(resume, resume);
         const genFileName = `resume_${resume.id}.pdf`;
-        fullPath = path.resolve(uploadsDir, genFileName);
+        fullPath = path.resolve(UPLOADS_DIR, genFileName);
         fs.writeFileSync(fullPath, generatedText, 'utf8');
       } else {
         return res.status(404).json({
@@ -874,29 +761,16 @@ async function viewResumeFile(req, res) {
       return res.status(403).json({ success: false, message: 'Forbidden: Access denied.' });
     }
 
-    let fullPath = null;
-
-    if (resume.file_url) {
-      let cleanPath = resume.file_url;
-      if (cleanPath.includes('/uploads/')) {
-        cleanPath = cleanPath.split('/uploads/').pop();
-      } else if (cleanPath.includes('\\uploads\\')) {
-        cleanPath = cleanPath.split('\\uploads\\').pop();
-      } else {
-        cleanPath = cleanPath.replace(/^[/\\]+uploads[/\\]+/, '').replace(/^[/\\]+/, '');
-      }
-      fullPath = path.resolve(__dirname, '../../uploads', cleanPath);
-    }
+    let fullPath = resolveSafeUploadPath(resume.file_url);
 
     if (!fullPath || !fs.existsSync(fullPath)) {
       if (resume.resume_data) {
-        const uploadsDir = path.resolve(__dirname, '../../uploads');
-        if (!fs.existsSync(uploadsDir)) {
-          fs.mkdirSync(uploadsDir, { recursive: true });
+        if (!fs.existsSync(UPLOADS_DIR)) {
+          fs.mkdirSync(UPLOADS_DIR, { recursive: true });
         }
         const generatedText = generateResumeText(resume, resume);
         const genFileName = `resume_${resume.id}.pdf`;
-        fullPath = path.resolve(uploadsDir, genFileName);
+        fullPath = path.resolve(UPLOADS_DIR, genFileName);
         fs.writeFileSync(fullPath, generatedText, 'utf8');
       } else {
         return res.status(404).json({

@@ -28,24 +28,25 @@ export default function SavedJobsPage() {
   const [loading, setLoading] = useState(true);
   const [alert, setAlert] = useState(null);
 
-  const fetchSavedJobs = async () => {
-    try {
-      const res = await applicationService.getSavedJobs();
-      if (res.success) {
-        setSavedJobs(res.savedJobs || []);
-      }
-    } catch (err) {
-      console.error(err);
-      setAlert({ type: 'error', message: 'Failed to retrieve saved jobs.' });
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    if (user && isSeeker) {
-      fetchSavedJobs();
-    }
+    if (!user || !isSeeker) return;
+    let isMounted = true;
+    applicationService.getSavedJobs()
+      .then((res) => {
+        if (isMounted && res.success) {
+          setSavedJobs(res.savedJobs || []);
+        }
+      })
+      .catch((err) => {
+        console.error(err);
+        if (isMounted) setAlert({ type: 'error', message: 'Failed to retrieve saved jobs.' });
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => {
+      isMounted = false;
+    };
   }, [user, isSeeker]);
 
   const handleRemove = async (jobId) => {

@@ -31,29 +31,29 @@ export default function AdminUsersPage() {
   const [statusFilter, setStatusFilter] = useState('All');
   const [search, setSearch] = useState('');
 
-  const fetchUsers = async () => {
-    setLoading(true);
-    try {
-      const res = await adminService.getUsers({
-        role: roleFilter,
-        status: statusFilter,
-        search,
-      });
-      if (res.success) {
-        setUsers(res.users || []);
-      }
-    } catch (err) {
-      console.error(err);
-      setAlert({ type: 'error', message: 'Failed to retrieve user accounts.' });
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    if (user && isAdmin) {
-      fetchUsers();
-    }
+    if (!user || !isAdmin) return;
+    let isMounted = true;
+    adminService.getUsers({
+      role: roleFilter,
+      status: statusFilter,
+      search,
+    })
+      .then((res) => {
+        if (isMounted && res.success) {
+          setUsers(res.users || []);
+        }
+      })
+      .catch((err) => {
+        console.error(err);
+        if (isMounted) setAlert({ type: 'error', message: 'Failed to retrieve user accounts.' });
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => {
+      isMounted = false;
+    };
   }, [user, isAdmin, roleFilter, statusFilter, search]);
 
   const handleToggleStatus = async (targetUser) => {

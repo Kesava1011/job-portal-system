@@ -64,7 +64,6 @@ function CandidateDetailContent() {
       return;
     }
 
-    setLoading(true);
     // Fetch comprehensive candidate dossier via dedicated endpoint
     applicationService.getCandidateDetail(id, { appId, jobId })
       .then((res) => {
@@ -420,13 +419,13 @@ function CandidateDetailContent() {
 
               {/* Skills Breakdown */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 text-xs">
-                {candidate.match.matchingSkills && candidate.match.matchingSkills.length > 0 && (
+                {candidate.match.matchedSkills && candidate.match.matchedSkills.length > 0 && (
                   <div className="bg-white/80 p-3.5 rounded-2xl border border-emerald-200/60">
                     <h4 className="font-bold text-emerald-800 flex items-center gap-1 mb-2">
                       <Check className="w-4 h-4 text-emerald-600" /> Matching Required Skills
                     </h4>
                     <div className="flex flex-wrap gap-1.5">
-                      {candidate.match.matchingSkills.map((s, idx) => (
+                      {candidate.match.matchedSkills.map((s, idx) => (
                         <span key={idx} className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-md font-semibold text-[11px]">
                           {s}
                         </span>
@@ -591,24 +590,24 @@ function CandidateDetailContent() {
                     {proj.description && (
                       <p className="text-xs text-slate-500 line-clamp-3 leading-relaxed">{proj.description}</p>
                     )}
-                    {proj.technologies && (
+                    {(proj.tech_stack || proj.technologies) && (
                       <div className="flex flex-wrap gap-1 pt-1">
-                        {proj.technologies.split(',').map((t, i) => (
+                        {(proj.tech_stack || proj.technologies).split(',').map((t, i) => (
                           <span key={i} className="px-1.5 py-0.5 bg-white border border-slate-200 text-slate-700 text-[10px] rounded font-medium">
                             {t.trim()}
                           </span>
                         ))}
                       </div>
                     )}
-                    {(proj.project_url || proj.github_url) && (
+                    {(proj.live_url || proj.repo_url || proj.project_url || proj.github_url) && (
                       <div className="flex items-center gap-3 pt-2 text-xs">
-                        {proj.project_url && (
-                          <a href={proj.project_url} target="_blank" rel="noreferrer" className="text-emerald-700 font-bold hover:underline flex items-center gap-1">
+                        {(proj.live_url || proj.project_url) && (
+                          <a href={proj.live_url || proj.project_url} target="_blank" rel="noreferrer" className="text-emerald-700 font-bold hover:underline flex items-center gap-1">
                             Live Demo <ExternalLink className="w-3 h-3" />
                           </a>
                         )}
-                        {proj.github_url && (
-                          <a href={proj.github_url} target="_blank" rel="noreferrer" className="text-slate-600 font-semibold hover:underline flex items-center gap-1">
+                        {(proj.repo_url || proj.github_url) && (
+                          <a href={proj.repo_url || proj.github_url} target="_blank" rel="noreferrer" className="text-slate-600 font-semibold hover:underline flex items-center gap-1">
                             GitHub <ExternalLink className="w-3 h-3" />
                           </a>
                         )}

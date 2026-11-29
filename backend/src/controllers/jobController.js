@@ -1,6 +1,9 @@
 const db = require('../config/db');
 const { calculateMatchScore } = require('../services/recommendationService');
 
+const VALID_JOB_TYPES = ['Full-time', 'Part-time', 'Internship', 'Remote', 'Hybrid', 'Contract'];
+const VALID_JOB_STATUSES = ['active', 'closed', 'draft'];
+
 // Get all jobs with search, filters, pagination, and sorting
 async function getJobs(req, res) {
   try {
@@ -16,7 +19,9 @@ async function getJobs(req, res) {
       limit = 10,
     } = req.query;
 
-    const offset = (parseInt(page) - 1) * parseInt(limit);
+    const safePage = Math.max(1, parseInt(page, 10) || 1);
+    const safeLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 10));
+    const offset = (safePage - 1) * safeLimit;
     const conditions = ["j.status = 'active'"];
     const params = [];
 
@@ -95,7 +100,7 @@ async function getJobs(req, res) {
       LEFT JOIN companies c ON j.company_id = c.id
       ${whereClause}
       ORDER BY ${orderByClause}
-      LIMIT ${parseInt(limit)} OFFSET ${offset}
+      LIMIT ${safeLimit} OFFSET ${offset}
     `;
     const jobsRes = await db.query(jobsSql, params);
     const jobs = jobsRes.rows;
@@ -154,9 +159,9 @@ async function getJobs(req, res) {
       jobs,
       pagination: {
         total: totalJobs,
-        page: parseInt(page),
-        limit: parseInt(limit),
-        totalPages: Math.ceil(totalJobs / parseInt(limit)) || 1,
+        page: safePage,
+        limit: safeLimit,
+        totalPages: Math.ceil(totalJobs / safeLimit) || 1,
       },
     });
   } catch (error) {
@@ -266,6 +271,14 @@ async function createJob(req, res) {
       return res.status(400).json({ success: false, message: 'Title, description, location, and job type are required.' });
     }
 
+    if (!VALID_JOB_TYPES.includes(jobType)) {
+      return res.status(400).json({ success: false, message: `Invalid job type. Must be one of: ${VALID_JOB_TYPES.join(', ')}` });
+    }
+
+    if (minSalary && maxSalary && parseFloat(minSalary) > parseFloat(maxSalary)) {
+      return res.status(400).json({ success: false, message: 'Minimum salary cannot exceed maximum salary.' });
+    }
+
     // Get company ID from recruiter
     const recRes = await db.query('SELECT company_id FROM recruiters WHERE id = $1', [recruiterId]);
     let companyId = recRes.rows[0]?.company_id || null;
@@ -331,9 +344,9 @@ async function createJob(req, res) {
         if (skillId) {
           await db.query(`
             INSERT INTO job_skills (job_id, skill_id, is_required)
-            VALUES ($1, $2, 1)
+            VALUES ($1, $2, $3)
             ON CONFLICT (job_id, skill_id) DO NOTHING
-          `, [jobId, skillId]);
+          `, [jobId, skillId, db.toDbBool(true)]);
         }
       }
     }
@@ -427,6 +440,9 @@ async function updateJob(req, res) {
     }
     const resolvedJobType = jobType !== undefined ? jobType : req.body.job_type;
     if (resolvedJobType !== undefined) {
+      if (!VALID_JOB_TYPES.includes(resolvedJobType)) {
+        return res.status(400).json({ success: false, message: `Invalid job type. Must be one of: ${VALID_JOB_TYPES.join(', ')}` });
+      }
       params.push(resolvedJobType);
       updates.push(`job_type = $${params.length}`);
     }
@@ -467,6 +483,9 @@ async function updateJob(req, res) {
       updates.push(`deadline = $${params.length}`);
     }
     if (status !== undefined) {
+      if (!VALID_JOB_STATUSES.includes(status)) {
+        return res.status(400).json({ success: false, message: `Invalid status. Must be one of: ${VALID_JOB_STATUSES.join(', ')}` });
+      }
       params.push(status);
       updates.push(`status = $${params.length}`);
     }
@@ -503,9 +522,9 @@ async function updateJob(req, res) {
         if (skillId) {
           await db.query(`
             INSERT INTO job_skills (job_id, skill_id, is_required)
-            VALUES ($1, $2, 1)
+            VALUES ($1, $2, $3)
             ON CONFLICT (job_id, skill_id) DO NOTHING
-          `, [id, skillId]);
+          `, [id, skillId, db.toDbBool(true)]);
         }
       }
     }

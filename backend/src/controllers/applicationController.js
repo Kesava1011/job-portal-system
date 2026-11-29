@@ -4,103 +4,7 @@ const db = require('../config/db');
 const { calculateMatchScore } = require('../services/recommendationService');
 const emailService = require('../services/emailService');
 const { getValidPdfBuffer } = require('../utils/pdfGenerator');
-
-function generateResumeText(resume, seeker = {}) {
-  let data = {};
-  if (resume.resume_data) {
-    try {
-      data = typeof resume.resume_data === 'string' ? JSON.parse(resume.resume_data) : resume.resume_data;
-    } catch {
-      data = {};
-    }
-  }
-
-  const p = data.personalInfo || {};
-  const name = p.fullName || `${seeker.first_name || ''} ${seeker.last_name || ''}`.trim() || resume.title || 'Candidate Resume';
-  const email = p.email || seeker.email || seeker.candidate_email || '';
-  const phone = p.phone || seeker.phone || '';
-  const loc = p.location || seeker.location || '';
-  const headline = p.headline || seeker.headline || '';
-  const obj = data.careerObjective || seeker.bio || '';
-  const skills = Array.isArray(data.skills) ? data.skills : [];
-  const exp = Array.isArray(data.experience) ? data.experience : [];
-  const edu = Array.isArray(data.education) ? data.education : [];
-  const proj = Array.isArray(data.projects) ? data.projects : [];
-  const certs = Array.isArray(data.certifications) ? data.certifications : [];
-  const ach = Array.isArray(data.achievements) ? data.achievements : [];
-  const langs = Array.isArray(data.languages) ? data.languages : [];
-
-  let content = `================================================================================\n`;
-  content += `CANDIDATE RESUME: ${name.toUpperCase()}\n`;
-  if (headline) content += `${headline}\n`;
-  const contactParts = [];
-  if (email) contactParts.push(`Email: ${email}`);
-  if (phone) contactParts.push(`Phone: ${phone}`);
-  if (loc) contactParts.push(`Location: ${loc}`);
-  if (contactParts.length > 0) content += `${contactParts.join(' | ')}\n`;
-  content += `================================================================================\n\n`;
-
-  if (obj) {
-    content += `PROFESSIONAL SUMMARY:\n--------------------\n${obj}\n\n`;
-  }
-
-  if (skills.length > 0) {
-    content += `KEY TECHNICAL SKILLS:\n---------------------\n${skills.join(', ')}\n\n`;
-  }
-
-  if (exp.length > 0) {
-    content += `PROFESSIONAL EXPERIENCE:\n------------------------\n`;
-    for (const item of exp) {
-      content += `• ${item.title || 'Position'} | ${item.company || 'Company'}${item.dates ? ` (${item.dates})` : ''}\n`;
-      if (item.location) content += `  Location: ${item.location}\n`;
-      if (item.description) content += `  Summary: ${item.description}\n`;
-      content += `\n`;
-    }
-  }
-
-  if (edu.length > 0) {
-    content += `EDUCATION:\n----------\n`;
-    for (const item of edu) {
-      content += `• ${item.degree || 'Degree'} - ${item.institution || 'Institution'}${item.years ? ` (${item.years})` : ''}\n`;
-      if (item.field) content += `  Field of Study: ${item.field}\n`;
-      if (item.grade) content += `  Grade/GPA: ${item.grade}\n`;
-      content += `\n`;
-    }
-  }
-
-  if (proj.length > 0) {
-    content += `KEY PROJECTS:\n-------------\n`;
-    for (const item of proj) {
-      content += `• ${item.title || 'Project'}\n`;
-      if (item.tech) content += `  Tech Stack: ${item.tech}\n`;
-      if (item.description) content += `  Description: ${item.description}\n`;
-      if (item.url) content += `  Link: ${item.url}\n`;
-      content += `\n`;
-    }
-  }
-
-  if (certs.length > 0) {
-    content += `CERTIFICATIONS:\n---------------\n`;
-    for (const item of certs) {
-      content += `• ${typeof item === 'string' ? item : `${item.name || ''}${item.issuer ? ` - ${item.issuer}` : ''}${item.date ? ` (${item.date})` : ''}`}\n`;
-    }
-    content += `\n`;
-  }
-
-  if (ach.length > 0) {
-    content += `HONORS & ACHIEVEMENTS:\n----------------------\n`;
-    for (const item of ach) {
-      content += `• ${item}\n`;
-    }
-    content += `\n`;
-  }
-
-  if (langs.length > 0) {
-    content += `LANGUAGES:\n----------\n${langs.join(', ')}\n\n`;
-  }
-
-  return content;
-}
+const { UPLOADS_DIR, resolveSafeUploadPath, generateResumeText } = require('../utils/resumeUtils');
 
 // Apply for a job
 async function applyForJob(req, res) {
@@ -140,7 +44,7 @@ async function applyForJob(req, res) {
       const title = req.file.originalname;
 
       const existingRes = await db.query('SELECT id FROM resumes WHERE job_seeker_id = $1', [seekerId]);
-      const isDefault = existingRes.rows.length === 0 ? 1 : 0;
+      const isDefault = db.toDbBool(existingRes.rows.length === 0);
 
       const newResumeRes = await db.query(`
         INSERT INTO resumes (job_seeker_id, title, file_url, is_default)
@@ -366,6 +270,8 @@ async function getRecruiterApplicants(req, res) {
       conditions.push(`(LOWER(js.first_name) LIKE $${pIdx} OR LOWER(js.last_name) LIKE $${pIdx} OR LOWER(js.headline) LIKE $${pIdx})`);
     }
 
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
     const sql = `
       SELECT a.id AS application_id, a.status, a.cover_letter, a.notes, a.applied_at, a.updated_at,
              j.id AS job_id, j.title AS job_title, j.experience_required,
@@ -379,7 +285,7 @@ async function getRecruiterApplicants(req, res) {
       JOIN job_seekers js ON a.job_seeker_id = js.id
       JOIN users u ON js.user_id = u.id
       LEFT JOIN resumes r ON a.resume_id = r.id
-      WHERE ${conditions.join(' AND ')}
+      ${whereClause}
       ORDER BY a.applied_at DESC
     `;
 
@@ -550,17 +456,23 @@ async function toggleSaveJob(req, res) {
     }
 
     const { jobId } = req.body;
-    if (!jobId) {
-      return res.status(400).json({ success: false, message: 'Job ID is required.' });
+    const parsedJobId = parseInt(jobId, 10);
+    if (!jobId || isNaN(parsedJobId)) {
+      return res.status(400).json({ success: false, message: 'Valid Job ID is required.' });
     }
 
-    const existing = await db.query('SELECT id FROM saved_jobs WHERE job_seeker_id = $1 AND job_id = $2', [seekerId, jobId]);
+    const jobExists = await db.query('SELECT id FROM jobs WHERE id = $1', [parsedJobId]);
+    if (jobExists.rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Job not found.' });
+    }
+
+    const existing = await db.query('SELECT id FROM saved_jobs WHERE job_seeker_id = $1 AND job_id = $2', [seekerId, parsedJobId]);
 
     if (existing.rows.length > 0) {
-      await db.query('DELETE FROM saved_jobs WHERE job_seeker_id = $1 AND job_id = $2', [seekerId, jobId]);
+      await db.query('DELETE FROM saved_jobs WHERE job_seeker_id = $1 AND job_id = $2', [seekerId, parsedJobId]);
       return res.json({ success: true, isSaved: false, message: 'Job removed from saved list.' });
     } else {
-      await db.query('INSERT INTO saved_jobs (job_seeker_id, job_id) VALUES ($1, $2)', [seekerId, jobId]);
+      await db.query('INSERT INTO saved_jobs (job_seeker_id, job_id) VALUES ($1, $2)', [seekerId, parsedJobId]);
       return res.json({ success: true, isSaved: true, message: 'Job saved to your bookmarks!' });
     }
   } catch (error) {
@@ -600,6 +512,23 @@ async function getCandidateDetail(req, res) {
   try {
     const { id } = req.params; // job_seeker_id
     const { appId, jobId } = req.query;
+
+    // Authorization: recruiters may only inspect candidates who applied to their own job postings
+    if (req.user.role !== 'admin') {
+      if (!req.user.recruiter_id) {
+        return res.status(403).json({ success: false, message: 'Recruiter profile not found.' });
+      }
+      const authAppRes = await db.query(
+        `SELECT 1 FROM applications a JOIN jobs j ON a.job_id = j.id WHERE a.job_seeker_id = $1 AND j.recruiter_id = $2 LIMIT 1`,
+        [id, req.user.recruiter_id]
+      );
+      if (authAppRes.rows.length === 0) {
+        return res.status(403).json({
+          success: false,
+          message: 'Forbidden: You can only view profiles of candidates who applied to your job postings.',
+        });
+      }
+    }
 
     const seekerRes = await db.query(`
       SELECT js.*, u.email as candidate_email
@@ -796,28 +725,16 @@ async function downloadApplicationResume(req, res) {
       });
     }
 
-    let fullPath = null;
-    if (fileUrl) {
-      let cleanPath = fileUrl;
-      if (cleanPath.includes('/uploads/')) {
-        cleanPath = cleanPath.split('/uploads/').pop();
-      } else if (cleanPath.includes('\\uploads\\')) {
-        cleanPath = cleanPath.split('\\uploads\\').pop();
-      } else {
-        cleanPath = cleanPath.replace(/^[/\\]+uploads[/\\]+/, '').replace(/^[/\\]+/, '');
-      }
-      fullPath = path.resolve(__dirname, '../../uploads', cleanPath);
-    }
+    let fullPath = resolveSafeUploadPath(fileUrl);
 
     if (!fullPath || !fs.existsSync(fullPath)) {
       if (resumeData) {
-        const uploadsDir = path.resolve(__dirname, '../../uploads');
-        if (!fs.existsSync(uploadsDir)) {
-          fs.mkdirSync(uploadsDir, { recursive: true });
+        if (!fs.existsSync(UPLOADS_DIR)) {
+          fs.mkdirSync(UPLOADS_DIR, { recursive: true });
         }
         const generated = generateResumeText({ resume_data: resumeData, title: resumeTitle }, app);
         const genFileName = `resume_${resumeId || app.application_id}.pdf`;
-        fullPath = path.resolve(uploadsDir, genFileName);
+        fullPath = path.resolve(UPLOADS_DIR, genFileName);
         fs.writeFileSync(fullPath, generated, 'utf8');
       } else {
         return res.status(404).json({ success: false, message: 'Resume file does not exist on server.' });
@@ -925,28 +842,16 @@ async function viewApplicationResume(req, res) {
       });
     }
 
-    let fullPath = null;
-    if (fileUrl) {
-      let cleanPath = fileUrl;
-      if (cleanPath.includes('/uploads/')) {
-        cleanPath = cleanPath.split('/uploads/').pop();
-      } else if (cleanPath.includes('\\uploads\\')) {
-        cleanPath = cleanPath.split('\\uploads\\').pop();
-      } else {
-        cleanPath = cleanPath.replace(/^[/\\]+uploads[/\\]+/, '').replace(/^[/\\]+/, '');
-      }
-      fullPath = path.resolve(__dirname, '../../uploads', cleanPath);
-    }
+    let fullPath = resolveSafeUploadPath(fileUrl);
 
     if (!fullPath || !fs.existsSync(fullPath)) {
       if (resumeData) {
-        const uploadsDir = path.resolve(__dirname, '../../uploads');
-        if (!fs.existsSync(uploadsDir)) {
-          fs.mkdirSync(uploadsDir, { recursive: true });
+        if (!fs.existsSync(UPLOADS_DIR)) {
+          fs.mkdirSync(UPLOADS_DIR, { recursive: true });
         }
         const generated = generateResumeText({ resume_data: resumeData, title: resumeTitle }, app);
         const genFileName = `resume_${resumeId || app.application_id}.pdf`;
-        fullPath = path.resolve(uploadsDir, genFileName);
+        fullPath = path.resolve(UPLOADS_DIR, genFileName);
         fs.writeFileSync(fullPath, generated, 'utf8');
       } else {
         return res.status(404).json({ success: false, message: 'Resume file does not exist on server.' });

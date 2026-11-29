@@ -50,22 +50,27 @@ export default function CompanyDetailsPage() {
   const [submittingApp, setSubmittingApp] = useState(false);
 
   useEffect(() => {
-    if (id) {
-      setLoading(true);
-      companyService.getCompanyById(id)
-        .then((res) => {
-          if (res.success && res.company) {
-            setCompany(res.company);
-          } else {
-            setCompany(null);
-          }
-        })
-        .catch((err) => {
-          console.error('Failed to load company profile:', err);
-          setAlert({ type: 'error', message: 'Unable to load company profile.' });
-        })
-        .finally(() => setLoading(false));
-    }
+    if (!id) return;
+    let isMounted = true;
+    companyService.getCompanyById(id)
+      .then((res) => {
+        if (!isMounted) return;
+        if (res.success && res.company) {
+          setCompany(res.company);
+        } else {
+          setCompany(null);
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load company profile:', err);
+        if (isMounted) setAlert({ type: 'error', message: 'Unable to load company profile.' });
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => {
+      isMounted = false;
+    };
   }, [id]);
 
   const handleOpenApplyModal = async (job) => {

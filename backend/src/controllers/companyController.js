@@ -138,13 +138,17 @@ async function updateMyCompany(req, res) {
       foundedYear,
     } = req.body;
 
+    const parsedFoundedYear = foundedYear !== undefined && foundedYear !== null && foundedYear !== '' && !isNaN(parseInt(foundedYear, 10))
+      ? parseInt(foundedYear, 10)
+      : null;
+
     if (!companyId) {
       // Create new company if recruiter didn't have one
       const newComp = await db.query(`
         INSERT INTO companies (name, logo_url, website, industry, company_size, location, description, founded_year)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
         RETURNING id
-      `, [name || 'My Company', logoUrl || '', website || '', industry || '', companySize || '', location || '', description || '', foundedYear ? parseInt(foundedYear) : null]);
+      `, [name || 'My Company', logoUrl || '', website || '', industry || '', companySize || '', location || '', description || '', parsedFoundedYear]);
       companyId = newComp.rows[0]?.id || newComp.lastID;
 
       await db.query('UPDATE recruiters SET company_id = $1 WHERE id = $2', [companyId, recRes.rows[0].id]);
@@ -171,7 +175,7 @@ async function updateMyCompany(req, res) {
       companySize,
       location,
       description,
-      foundedYear !== undefined ? parseInt(foundedYear) : null,
+      parsedFoundedYear,
       companyId,
     ]);
 

@@ -28,24 +28,25 @@ export default function SeekerNotificationsPage() {
   const [loading, setLoading] = useState(true);
   const [alert, setAlert] = useState(null);
 
-  const fetchNotifs = async () => {
-    try {
-      const res = await userService.getNotifications();
-      if (res.success) {
-        setNotifications(res.notifications || []);
-      }
-    } catch (err) {
-      console.error(err);
-      setAlert({ type: 'error', message: 'Failed to retrieve notifications.' });
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    if (user && isSeeker) {
-      fetchNotifs();
-    }
+    if (!user || !isSeeker) return;
+    let isMounted = true;
+    userService.getNotifications()
+      .then((res) => {
+        if (isMounted && res.success) {
+          setNotifications(res.notifications || []);
+        }
+      })
+      .catch((err) => {
+        console.error(err);
+        if (isMounted) setAlert({ type: 'error', message: 'Failed to retrieve notifications.' });
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => {
+      isMounted = false;
+    };
   }, [user, isSeeker]);
 
   const handleMarkAsRead = async (id) => {

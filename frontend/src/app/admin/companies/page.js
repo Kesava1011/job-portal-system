@@ -27,25 +27,25 @@ export default function AdminCompaniesPage() {
   const [alert, setAlert] = useState(null);
   const [search, setSearch] = useState('');
 
-  const fetchCompanies = async () => {
-    setLoading(true);
-    try {
-      const res = await userService.getCompanies(search);
-      if (res.success) {
-        setCompanies(res.companies || []);
-      }
-    } catch (err) {
-      console.error(err);
-      setAlert({ type: 'error', message: 'Failed to retrieve companies.' });
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    if (user && isAdmin) {
-      fetchCompanies();
-    }
+    if (!user || !isAdmin) return;
+    let isMounted = true;
+    userService.getCompanies(search)
+      .then((res) => {
+        if (isMounted && res.success) {
+          setCompanies(res.companies || []);
+        }
+      })
+      .catch((err) => {
+        console.error(err);
+        if (isMounted) setAlert({ type: 'error', message: 'Failed to retrieve companies.' });
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
+    return () => {
+      isMounted = false;
+    };
   }, [user, isAdmin, search]);
 
   if (authLoading || !user || !isAdmin) {
