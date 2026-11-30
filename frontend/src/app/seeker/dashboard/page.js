@@ -23,6 +23,7 @@ import StatCard from '../../../components/StatCard';
 import ApplicationStatusBadge from '../../../components/ApplicationStatusBadge';
 import LoadingSpinner from '../../../components/LoadingSpinner';
 import EmptyState from '../../../components/EmptyState';
+import Alert from '../../../components/Alert';
 import { formatDate } from '../../../lib/utils';
 
 export default function SeekerDashboard() {
@@ -33,36 +34,63 @@ export default function SeekerDashboard() {
   const [recentApplications, setRecentApplications] = useState([]);
   const [recommendations, setRecommendations] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [alert, setAlert] = useState(null);
+
+  const applyDashboardResults = React.useCallback((dashResult, recResult) => {
+    const errors = [];
+    if (dashResult.status === 'fulfilled' && dashResult.value?.success) {
+      setStats(dashResult.value.stats);
+      setRecentApplications(dashResult.value.recentApplications || []);
+    } else {
+      const msg =
+        dashResult.status === 'rejected'
+          ? dashResult.reason?.message
+          : dashResult.value?.message;
+      errors.push(msg || 'Failed to load dashboard summary.');
+    }
+
+    if (recResult.status === 'fulfilled' && recResult.value?.success) {
+      setRecommendations(recResult.value.recommendations || []);
+    } else {
+      const msg =
+        recResult.status === 'rejected'
+          ? recResult.reason?.message
+          : recResult.value?.message;
+      errors.push(msg || 'Failed to load job recommendations.');
+    }
+
+    if (errors.length > 0) {
+      setAlert({ type: 'error', message: `${errors[0]} Please check backend connectivity and try again.` });
+    }
+    setLoading(false);
+  }, []);
+
+  const handleRetryDashboard = React.useCallback(() => {
+    setLoading(true);
+    setAlert(null);
+    Promise.allSettled([
+      userService.getSeekerDashboard(),
+      userService.getRecommendations(3),
+    ]).then(([dashResult, recResult]) => {
+      applyDashboardResults(dashResult, recResult);
+    });
+  }, [applyDashboardResults]);
 
   useEffect(() => {
     let isMounted = true;
     if (user && isSeeker) {
-      Promise.all([
+      Promise.allSettled([
         userService.getSeekerDashboard(),
         userService.getRecommendations(3),
-      ])
-        .then(([dashRes, recRes]) => {
-          if (!isMounted) return;
-          if (dashRes.success) {
-            setStats(dashRes.stats);
-            setRecentApplications(dashRes.recentApplications || []);
-          }
-          if (recRes.success) {
-            setRecommendations(recRes.recommendations || []);
-          }
-        })
-        .catch((err) => {
-          if (!isMounted) return;
-          console.error(err);
-        })
-        .finally(() => {
-          if (isMounted) setLoading(false);
-        });
+      ]).then(([dashResult, recResult]) => {
+        if (!isMounted) return;
+        applyDashboardResults(dashResult, recResult);
+      });
     }
     return () => {
       isMounted = false;
     };
-  }, [user, isSeeker]);
+  }, [user, isSeeker, applyDashboardResults]);
 
   if (authLoading || !user || !isSeeker || loading) {
     return (
@@ -87,7 +115,7 @@ export default function SeekerDashboard() {
                 Candidate Workspace
               </span>
               <h1 className="text-2xl sm:text-3xl font-black mt-2">
-                Hello, {user?.profile?.first_name || 'Candidate'}!
+                Hello, {user?.profile?.first_name || user?.firstName || 'Candidate'}!
               </h1>
               <p className="text-xs sm:text-sm text-blue-100 max-w-xl mt-1 leading-relaxed">
                 Welcome back. You have {stats?.totalApplications || 0} active applications submitted. Check your interview requests and skill match recommendations below.
@@ -110,6 +138,21 @@ export default function SeekerDashboard() {
               </div>
             </div>
           </div>
+
+          {alert && (
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+              <div className="flex-1">
+                <Alert type={alert.type} message={alert.message} onClose={() => setAlert(null)} />
+              </div>
+              <button
+                type="button"
+                onClick={handleRetryDashboard}
+                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors shrink-0"
+              >
+                Retry
+              </button>
+            </div>
+          )}
 
           {/* Metric Stats Cards */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">

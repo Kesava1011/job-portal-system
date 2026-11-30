@@ -1,14 +1,47 @@
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
+function resolveApiBaseUrl() {
+  const raw = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api').trim().replace(/\/+$/, '');
+  if (!raw) return 'http://localhost:5000/api';
+  return raw.endsWith('/api') ? raw : `${raw}/api`;
+}
+
+const API_BASE_URL = resolveApiBaseUrl();
+
+function buildApiUrl(endpoint) {
+  if (endpoint.startsWith('http://') || endpoint.startsWith('https://')) {
+    return endpoint;
+  }
+  if (endpoint.startsWith('/api/')) {
+    return `${API_BASE_URL}${endpoint.slice(4)}`;
+  }
+  return `${API_BASE_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
+}
+
+const TRANSIENT_STATUSES = new Set([502, 503, 504]);
+
+async function fetchWithColdStartRetry(url, config, isIdempotentGet) {
+  const maxAttempts = isIdempotentGet ? 2 : 1;
+  let lastError;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const response = await fetch(url, config);
+      if (attempt < maxAttempts && TRANSIENT_STATUSES.has(response.status)) {
+        await new Promise((r) => setTimeout(r, 1500));
+        continue;
+      }
+      return response;
+    } catch (err) {
+      lastError = err;
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 1500));
+        continue;
+      }
+    }
+  }
+  throw lastError;
+}
 
 async function request(endpoint, options = {}) {
-  let url;
-  if (endpoint.startsWith('http://') || endpoint.startsWith('https://')) {
-    url = endpoint;
-  } else if (endpoint.startsWith('/api/')) {
-    url = `${API_BASE_URL}${endpoint.slice(4)}`;
-  } else {
-    url = `${API_BASE_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
-  }
+  const url = buildApiUrl(endpoint);
 
   const headers = {
     ...options.headers,
@@ -32,13 +65,16 @@ async function request(endpoint, options = {}) {
     headers,
   };
 
+  const isIdempotentGet = !config.method || config.method.toUpperCase() === 'GET';
+
   try {
-    const response = await fetch(url, config);
+    const response = await fetchWithColdStartRetry(url, config, isIdempotentGet);
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
       if (response.status === 401 && typeof window !== 'undefined' && !endpoint.includes('/auth/login')) {
         localStorage.removeItem('token');
+        window.dispatchEvent(new Event('auth:unauthorized'));
       }
       const errorMsg = data?.message || `Request failed with status ${response.status}`;
       const error = new Error(errorMsg);
@@ -77,14 +113,7 @@ export const api = {
       body: formData,
     }),
   download: async (endpoint, defaultFilename = 'resume.pdf') => {
-    let url;
-    if (endpoint.startsWith('http://') || endpoint.startsWith('https://')) {
-      url = endpoint;
-    } else if (endpoint.startsWith('/api/')) {
-      url = `${API_BASE_URL}${endpoint.slice(4)}`;
-    } else {
-      url = `${API_BASE_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
-    }
+    const url = buildApiUrl(endpoint);
 
     const headers = {};
 

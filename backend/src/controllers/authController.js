@@ -51,6 +51,7 @@ async function register(req, res) {
     const userId = newUser.id || userRes.lastID;
 
     let profileData = {};
+    let profile = null;
 
     if (normalizedRole === 'job_seeker') {
       const seekerRes = await db.query(
@@ -59,6 +60,13 @@ async function register(req, res) {
       );
       const seekerId = seekerRes.rows[0]?.id || seekerRes.lastID;
       profileData = { job_seeker_id: seekerId, firstName, lastName };
+      profile = {
+        id: seekerId,
+        user_id: userId,
+        first_name: firstName.trim(),
+        last_name: lastName.trim(),
+        phone: phone || '',
+      };
 
       // Welcome notification
       await db.query(
@@ -87,6 +95,16 @@ async function register(req, res) {
       );
       const recId = recRes.rows[0]?.id || recRes.lastID;
       profileData = { recruiter_id: recId, company_id: companyId, firstName, lastName, companyName };
+      profile = {
+        id: recId,
+        user_id: userId,
+        company_id: companyId,
+        company_name: companyName ? companyName.trim() : null,
+        first_name: firstName.trim(),
+        last_name: lastName.trim(),
+        designation: designation || 'Hiring Manager',
+        phone: phone || '',
+      };
 
       // Welcome notification
       await db.query(
@@ -105,6 +123,8 @@ async function register(req, res) {
         id: userId,
         email: newUser.email,
         role: newUser.role,
+        status: newUser.status,
+        profile,
         ...profileData,
       },
     });

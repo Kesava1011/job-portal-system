@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const path = require('path');
 const config = require('./config/config');
+const db = require('./config/db');
 const { setupDatabase } = require('./models/initDb');
 const { errorHandler } = require('./middleware/errorMiddleware');
 
@@ -65,12 +66,24 @@ app.use('/uploads', (req, res, next) => {
   next();
 }, express.static(uploadsRoot));
 
-// Health check endpoint
-app.get('/api/health', (req, res) => {
-  res.json({
-    status: 'online',
+// Health check endpoint (non-sensitive status & DB driver diagnostics)
+app.get('/api/health', async (req, res) => {
+  let dbConnected = false;
+  try {
+    await db.query('SELECT 1');
+    dbConnected = true;
+  } catch {
+    dbConnected = false;
+  }
+
+  res.status(dbConnected ? 200 : 503).json({
+    status: dbConnected ? 'online' : 'degraded',
     system: 'Job Portal System API',
     version: '1.0.0',
+    database: {
+      driver: db.getDriver() || 'uninitialized',
+      connected: dbConnected,
+    },
     timestamp: new Date().toISOString(),
   });
 });

@@ -145,6 +145,7 @@ async function getJobs(req, res) {
       }
 
       jobs.forEach(job => {
+        job.applicants_count = parseInt(job.applicants_count || 0, 10);
         job.skills = skillsByJob[job.id] || [];
         if (candidate) {
           job.match = calculateMatchScore(candidate, job, candidateSkills, job.skills);
@@ -200,6 +201,7 @@ async function getJobById(req, res) {
     }
 
     const job = jobRes.rows[0];
+    job.applicants_count = parseInt(job.applicants_count || 0, 10);
 
     // Get skills
     const skillsRes = await db.query(`
@@ -585,7 +587,15 @@ async function getRecruiterJobs(req, res) {
       ORDER BY j.created_at DESC
     `, [recruiterId]);
 
-    return res.json({ success: true, jobs: jobsRes.rows });
+    const jobs = jobsRes.rows.map(job => ({
+      ...job,
+      applicants_count: parseInt(job.applicants_count || 0, 10),
+      shortlisted_count: parseInt(job.shortlisted_count || 0, 10),
+      interview_count: parseInt(job.interview_count || 0, 10),
+      selected_count: parseInt(job.selected_count || 0, 10),
+    }));
+
+    return res.json({ success: true, jobs });
   } catch (error) {
     console.error('getRecruiterJobs error:', error);
     return res.status(500).json({ success: false, message: 'Server error retrieving recruiter jobs.' });

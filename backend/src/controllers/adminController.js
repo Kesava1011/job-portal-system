@@ -238,7 +238,11 @@ async function getAllJobsAdmin(req, res) {
     `;
 
     const result = await db.query(sql, params);
-    return res.json({ success: true, jobs: result.rows });
+    const jobs = result.rows.map(job => ({
+      ...job,
+      applicants_count: parseInt(job.applicants_count || 0, 10),
+    }));
+    return res.json({ success: true, jobs });
   } catch (error) {
     console.error('getAllJobsAdmin error:', error);
     return res.status(500).json({ success: false, message: 'Failed to retrieve jobs.' });

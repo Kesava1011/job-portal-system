@@ -42,11 +42,16 @@ async function getCompanies(req, res) {
     `);
     const industries = indRes.rows.map(r => r.industry);
 
+    const companies = result.rows.map(company => ({
+      ...company,
+      active_jobs_count: parseInt(company.active_jobs_count || 0, 10),
+    }));
+
     return res.json({
       success: true,
-      companies: result.rows,
+      companies,
       industries,
-      total: result.rows.length,
+      total: companies.length,
     });
   } catch (error) {
     console.error('getCompanies error:', error);
@@ -75,6 +80,7 @@ async function getCompanyById(req, res) {
     `, [id]);
 
     for (const job of jobsRes.rows) {
+      job.applicants_count = parseInt(job.applicants_count || 0, 10);
       const skillsRes = await db.query(`
         SELECT s.name FROM job_skills js 
         JOIN skills s ON js.skill_id = s.id 
